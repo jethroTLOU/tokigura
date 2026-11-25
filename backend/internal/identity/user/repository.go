@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	"github.com/jethroTLOU/tokigura/internal/core/database"
@@ -27,7 +28,7 @@ func (r *Repository) Create(ctx context.Context, u *User) error {
 		if database.IsUniqueViolation(err) {
 			return ErrAlreadyExists
 		}
-		return err
+		return fmt.Errorf("user.repo.Create(user_id=%s): %w", u.ID, err)
 	}
 	return nil
 }
@@ -39,7 +40,7 @@ func (r *Repository) FindByUsername(ctx context.Context, username string) (*User
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, fmt.Errorf("user.repo.FindByUsername(username=%s): %w", username, err)
 	}
 	return u, nil
 }
@@ -51,7 +52,7 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*User, error) 
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, fmt.Errorf("user.repo.FindByID(user_id=%s): %w", id, err)
 	}
 	return u, nil
 }

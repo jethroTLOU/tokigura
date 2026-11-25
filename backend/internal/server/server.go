@@ -23,9 +23,11 @@ func NewServer(lc fx.Lifecycle, cfg Config) *http.ServeMux {
 
 	slog.Info("Registering cors", "allowed origins", strings.Join(cfg.AllowOrigins, ", "))
 
-	handler := middleware.RealIP(mux)
+	handler := middleware.Recover(mux)
+	handler = middleware.AccessLog(handler)
+	handler = middleware.RealIP(handler)
 	handler = middleware.CORS(cfg.AllowOrigins)(handler)
-	handler = middleware.Recover(handler)
+	handler = middleware.RequestID(handler)
 
 	srv := &http.Server{
 		Addr:              cfg.Port,

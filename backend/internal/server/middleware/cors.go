@@ -1,9 +1,7 @@
 package middleware
 
 import (
-	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"slices"
 )
 
@@ -30,20 +28,4 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func Recover(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if rec := recover(); rec != nil {
-				slog.Error("panic recovered", "panic", rec, "stack", string(debug.Stack()))
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = w.Write(
-					[]byte(`{"message":"Internal Server Error","code":"internal_error"}`),
-				)
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
 }

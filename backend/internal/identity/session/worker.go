@@ -50,8 +50,8 @@ func startCleanupWorker(lc fx.Lifecycle, s *Service) {
 
 func deleteExpired(ctx context.Context, s *Service) {
 	if err := s.DeleteExpired(ctx); err != nil {
-		slog.Error("Failed to clean up expired sessions", "error", err)
+		slog.ErrorContext(ctx, "failed to clean up expired sessions", "err", err)
 	} else {
-		slog.Debug("Successfully cleaned up expired sessions")
+		slog.DebugContext(ctx, "cleaned up expired sessions")
 	}
 }

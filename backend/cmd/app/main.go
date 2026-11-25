@@ -27,7 +27,7 @@ func main() {
 		config.Module,
 		fx.Provide(provideModuleConfigs),
 		fx.Invoke(func(cfg *config.Config) {
-			logger.Init(cfg.LogsDir)
+			logger.Init(cfg.LogsDir, cfg.Debug || config.IsDevMode())
 		}),
 		server.Module,
 		database.Module,

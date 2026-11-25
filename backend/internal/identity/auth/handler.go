@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"time"
@@ -149,7 +150,9 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) error {
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) error {
 	if cookie, err := r.Cookie("refresh_token"); err == nil && cookie.Value != "" {
-		_ = h.service.Logout(r.Context(), cookie.Value)
+		if err := h.service.Logout(r.Context(), cookie.Value); err != nil {
+			slog.WarnContext(r.Context(), "failed to delete session during logout", "err", err)
+		}
 	}
 
 	h.clearRefreshCookie(w)

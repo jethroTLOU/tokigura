@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"uuid"
 
@@ -23,8 +24,10 @@ func NewRepository(repo RepositoryParams) *Repository {
 }
 
 func (r *Repository) Create(ctx context.Context, s *Session) error {
-	_, err := r.db.Conn(ctx).NewInsert().Model(s).Exec(ctx)
-	return err
+	if _, err := r.db.Conn(ctx).NewInsert().Model(s).Exec(ctx); err != nil {
+		return fmt.Errorf("session.repo.Create(session_id=%s, user_id=%s): %w", s.ID, s.UserID, err)
+	}
+	return nil
 }
 
 func (r *Repository) GetByTokenHash(ctx context.Context, hash string) (*Session, error) {
@@ -34,7 +37,7 @@ func (r *Repository) GetByTokenHash(ctx context.Context, hash string) (*Session,
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, fmt.Errorf("session.repo.GetByTokenHash: %w", err)
 	}
 	return s, nil
 }
@@ -45,7 +48,10 @@ func (r *Repository) DeleteByTokenHash(ctx context.Context, hash string) error {
 		Model((*Session)(nil)).
 		Where("token_hash = ?", hash).
 		Exec(ctx)
-	return err
+	if err != nil {
+		return fmt.Errorf("session.repo.DeleteByTokenHash: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error {
@@ -54,7 +60,10 @@ func (r *Repository) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) er
 		Model((*Session)(nil)).
 		Where("user_id = ?", userID).
 		Exec(ctx)
-	return err
+	if err != nil {
+		return fmt.Errorf("session.repo.DeleteAllByUserID(user_id=%s): %w", userID, err)
+	}
+	return nil
 }
 
 func (r *Repository) DeleteExpired(ctx context.Context) error {
@@ -63,7 +72,10 @@ func (r *Repository) DeleteExpired(ctx context.Context) error {
 		Model((*Session)(nil)).
 		Where("expires_at < ?", time.Now()).
 		Exec(ctx)
-	return err
+	if err != nil {
+		return fmt.Errorf("session.repo.DeleteExpired: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) UpdateRotated(ctx context.Context, params UpdateRotatedParams) error {
@@ -76,12 +88,12 @@ func (r *Repository) UpdateRotated(ctx context.Context, params UpdateRotatedPara
 		Where("id = ? AND token_hash = ?", params.ID, params.OldHash).
 		Exec(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("session.repo.UpdateRotated(session_id=%s): %w", params.ID, err)
 	}
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return fmt.Errorf("session.repo.UpdateRotated(session_id=%s) rows affected: %w", params.ID, err)
 	}
 
 	if rows == 0 {

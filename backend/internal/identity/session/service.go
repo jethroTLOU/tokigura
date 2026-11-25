@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
@@ -35,7 +36,7 @@ func NewService(repo repository, jwtSvc jwtService) *Service {
 func (s *Service) Create(ctx context.Context, dto CreateSessionDTO) (*jwt.TokenPair, error) {
 	tokens, err := s.jwtService.GenerateTokenPair(dto.UserID, dto.Role)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session.Create(user_id=%s): %w", dto.UserID, err)
 	}
 
 	sess := &Session{
@@ -68,7 +69,10 @@ func (s *Service) DeleteByToken(ctx context.Context, refreshToken string) error 
 func (s *Service) RotateSession(ctx context.Context, dto RotateSessionDTO) (*jwt.TokenPair, error) {
 	tokens, err := s.jwtService.GenerateTokenPair(dto.UserID, dto.Role)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"session.RotateSession(session_id=%s, user_id=%s): %w",
+			dto.SessionID, dto.UserID, err,
+		)
 	}
 
 	newHash := cryptoutil.SHA256Hex(tokens.RefreshToken)

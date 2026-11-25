@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"sync"
@@ -67,6 +68,10 @@ func RateLimit(maxRequests int, window time.Duration) func(http.Handler) http.Ha
 
 			if v.count >= maxRequests {
 				mu.Unlock()
+				slog.WarnContext(r.Context(), "rate limit exceeded",
+					"ip", ip.String(),
+					"path", r.URL.Path,
+				)
 				writeAuthError(
 					w,
 					http.StatusTooManyRequests,

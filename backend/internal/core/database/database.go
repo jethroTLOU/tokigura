@@ -44,10 +44,10 @@ func New(lc fx.Lifecycle, cfg Config) (*DB, error) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			if err := sqldb.PingContext(ctx); err != nil {
-				slog.Error("Failed to ping SQLite", "error", err)
+				slog.ErrorContext(ctx, "Failed to ping SQLite", "err", err)
 				return err
 			}
-			slog.Info("Connected to SQLite successfully", "dsn", cfg.DSN)
+			slog.InfoContext(ctx, "Connected to SQLite successfully", "dsn", cfg.DSN)
 
 			return runMigrations(ctx, sqldb)
 		},

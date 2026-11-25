@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
@@ -14,7 +15,7 @@ type Map map[string]any
 func WriteJSON(w http.ResponseWriter, status int, data any) error {
 	body, err := json.Marshal(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("server.WriteJSON(status=%d): %w", status, err)
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

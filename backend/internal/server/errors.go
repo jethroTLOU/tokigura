@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -29,24 +30,49 @@ var errorMap = map[apperr.ErrorCode]int{
 	apperr.CodeTooManyRequests:  http.StatusTooManyRequests,
 }
 
-func HandleError(w http.ResponseWriter, _ *http.Request, e error) {
+func HandleError(w http.ResponseWriter, r *http.Request, e error) {
+	ctx := r.Context()
 	status := http.StatusInternalServerError
 
 	if err, ok := errors.AsType[*apperr.AppError](e); ok {
 		if mappedStatus, exists := errorMap[err.Code]; exists {
 			status = mappedStatus
 		} else {
-			slog.Warn("application error code has no mapped http status", "code", err.Code)
+			slog.WarnContext(
+				ctx,
+				"application error code has no mapped http status",
+				"code",
+				err.Code,
+			)
 		}
 
 		if status >= http.StatusInternalServerError {
-			slog.Error("internal server error occurred",
-				"err", err.Error(),
+			slog.ErrorContext(ctx, "internal server error",
+				"method", r.Method,
+				"path", r.URL.Path,
 				"code", err.Code,
 				"details", err.Details,
+				"err", e.Error(),
 			)
 			_ = WriteJSON(w, status, Map{"message": "Internal Server Error"})
 			return
+		}
+
+		if status == http.StatusTooManyRequests {
+			slog.WarnContext(ctx, "rate limit exceeded",
+				"method", r.Method,
+				"path", r.URL.Path,
+				"code", err.Code,
+				"err", e.Error(),
+			)
+		} else {
+			slog.DebugContext(ctx, "client error",
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", status,
+				"code", err.Code,
+				"err", e.Error(),
+			)
 		}
 
 		response := Map{
@@ -61,6 +87,19 @@ func HandleError(w http.ResponseWriter, _ *http.Request, e error) {
 		return
 	}
 
-	slog.Error("unhandled generic error", "err", e.Error())
+	if errors.Is(e, context.Canceled) && ctx.Err() != nil {
+		slog.DebugContext(ctx, "request canceled by client",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"err", e.Error(),
+		)
+		return
+	}
+
+	slog.ErrorContext(ctx, "unhandled error",
+		"method", r.Method,
+		"path", r.URL.Path,
+		"err", e.Error(),
+	)
 	_ = WriteJSON(w, status, Map{"message": "Internal Server Error"})
 }

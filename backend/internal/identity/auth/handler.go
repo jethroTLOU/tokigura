@@ -9,179 +9,214 @@ import (
 	"uuid"
 
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
-	"github.com/jethroTLOU/tokigura/internal/core/config"
-	"github.com/jethroTLOU/tokigura/internal/core/jwt"
 	"github.com/jethroTLOU/tokigura/internal/identity/user"
-	"github.com/jethroTLOU/tokigura/internal/server"
 	"github.com/jethroTLOU/tokigura/internal/server/middleware"
+	"github.com/labstack/echo/v5"
 	"go.uber.org/fx"
 )
 
+const (
+	refreshCookieName     = "refresh_token"
+	authRateLimitWindow   = time.Minute
+	registerLimitPerMin   = 5
+	loginLimitPerMin      = 5
+	refreshLimitPerMin    = 15
+)
+
+type Config struct {
+	SecureCookies bool
+}
+
 type service interface {
 	Register(ctx context.Context, dto RegisterRequest) error
-	Login(ctx context.Context, dto LoginDTO) (*jwt.TokenPair, error)
+	Login(ctx context.Context, dto LoginDTO) (*TokenPair, error)
 	Me(ctx context.Context, id uuid.UUID) (*user.User, error)
-	Refresh(ctx context.Context, refreshToken string, ip netip.Addr) (*jwt.TokenPair, error)
+	Refresh(ctx context.Context, refreshToken string, ip netip.Addr) (*TokenPair, error)
 	Logout(ctx context.Context, refreshToken string) error
+	LogoutAll(ctx context.Context, userID uuid.UUID) error
 }
 
 type Handler struct {
-	service service
-	config  *config.Config
-	authMW  *middleware.AuthMiddleware
+	service       service
+	secureCookies bool
+	authMW        *middleware.AuthMiddleware
+	csrfMW        *middleware.CSRFMiddleware
 }
 
 type HandlerParams struct {
 	fx.In
 	Service service
-	Config  *config.Config
+	Config  Config
 	AuthMW  *middleware.AuthMiddleware
+	CSRFMW  *middleware.CSRFMiddleware
 }
 
 func NewHandler(params HandlerParams) *Handler {
 	return &Handler{
-		service: params.Service,
-		config:  params.Config,
-		authMW:  params.AuthMW,
+		service:       params.Service,
+		secureCookies: params.Config.SecureCookies,
+		authMW:        params.AuthMW,
+		csrfMW:        params.CSRFMW,
 	}
 }
 
-func (h *Handler) Register(mux *http.ServeMux) {
-	authLimiter := middleware.RateLimit(5, time.Minute)
+func (h *Handler) Register(api *echo.Group) {
+	registerLimiter := middleware.RateLimit(registerLimitPerMin, authRateLimitWindow)
+	loginLimiter := middleware.RateLimit(loginLimitPerMin, authRateLimitWindow)
+	refreshLimiter := middleware.RateLimit(refreshLimitPerMin, authRateLimitWindow)
 
-	mux.Handle("POST /auth/register", authLimiter(server.Wrap(h.register)))
-	mux.Handle("POST /auth/login", authLimiter(server.Wrap(h.login)))
-	mux.Handle("GET /auth/me", h.authMW.Required(server.Wrap(h.getMe)))
-	mux.Handle("POST /auth/refresh", server.Wrap(h.refresh))
-	mux.Handle("POST /auth/logout", server.Wrap(h.logout))
+	g := api.Group("/auth")
+
+	g.POST("/register", h.register, registerLimiter)
+	g.POST("/login", h.login, loginLimiter)
+	g.GET("/me", h.getMe, h.authMW.Required)
+	g.POST("/refresh", h.refresh, refreshLimiter, h.csrfMW.Protect)
+	g.POST("/logout", h.logout, h.csrfMW.Protect)
+	g.POST("/logout-all", h.logoutAll, h.authMW.Required)
 }
 
-func (h *Handler) register(w http.ResponseWriter, r *http.Request) error {
+func (h *Handler) register(c *echo.Context) error {
 	var req RegisterRequest
-	if err := server.ReadJSON(w, r, &req); err != nil {
+	if err := echo.BindBody(c, &req); err != nil {
+		return err
+	}
+	if err := c.Validate(&req); err != nil {
 		return err
 	}
 
-	if err := req.Validate(); err != nil {
+	if err := h.service.Register(c.Request().Context(), req); err != nil {
 		return err
 	}
 
-	if err := h.service.Register(r.Context(), req); err != nil {
-		return err
-	}
-
-	return server.WriteJSON(
-		w,
-		http.StatusCreated,
-		server.Map{"message": "User created successfully"},
-	)
+	return c.JSON(http.StatusCreated, MessageResponse{
+		Message: "User created successfully",
+	})
 }
 
-func (h *Handler) login(w http.ResponseWriter, r *http.Request) error {
+func (h *Handler) login(c *echo.Context) error {
 	var req LoginRequest
-	if err := server.ReadJSON(w, r, &req); err != nil {
+	if err := echo.BindBody(c, &req); err != nil {
+		return err
+	}
+	if err := c.Validate(&req); err != nil {
 		return err
 	}
 
-	if err := req.Validate(); err != nil {
-		return err
-	}
-
-	ip, _ := middleware.GetIP(r.Context())
-
-	dto := LoginDTO{
+	tokens, err := h.service.Login(c.Request().Context(), LoginDTO{
 		Username:  req.Username,
 		Password:  req.Password,
-		IP:        ip,
-		UserAgent: r.UserAgent(),
-	}
-
-	tokens, err := h.service.Login(r.Context(), dto)
+		IP:        clientIP(c),
+		UserAgent: c.Request().UserAgent(),
+	})
 	if err != nil {
 		return err
 	}
 
-	h.setRefreshCookie(w, tokens.RefreshToken, tokens.RefreshExpiresAt)
-	return server.WriteJSON(w, http.StatusOK, server.Map{
-		"access_token": tokens.AccessToken,
+	h.setRefreshCookie(c, tokens.RefreshToken, tokens.RefreshExpiresAt)
+	return c.JSON(http.StatusOK, TokenResponse{
+		AccessToken: tokens.AccessToken,
 	})
 }
 
-func (h *Handler) getMe(w http.ResponseWriter, r *http.Request) error {
-	userID, ok := middleware.GetUserID(r.Context())
+func (h *Handler) getMe(c *echo.Context) error {
+	userID, ok := middleware.GetUserID(c)
 	if !ok {
 		return apperr.New(apperr.CodeInternal, "failed to get user id from context")
 	}
 
-	u, err := h.service.Me(r.Context(), userID)
+	u, err := h.service.Me(c.Request().Context(), userID)
 	if err != nil {
 		return err
 	}
 
-	return server.WriteJSON(w, http.StatusOK, &MeResponse{
-		Username: u.Username,
+	return c.JSON(http.StatusOK, &MeResponse{
 		ID:       u.ID,
-		Email:    u.Email,
+		Username: u.Username,
 		Role:     u.Role,
+		Email:    u.Email,
 		Avatar:   u.Avatar,
 	})
 }
 
-func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) error {
-	cookie, err := r.Cookie("refresh_token")
+func (h *Handler) refresh(c *echo.Context) error {
+	cookie, err := c.Cookie(refreshCookieName)
 	if err != nil || cookie.Value == "" {
 		return apperr.New(apperr.CodeUnauthorized, "missing refresh token")
 	}
 
-	ip, _ := middleware.GetIP(r.Context())
-	tokens, err := h.service.Refresh(r.Context(), cookie.Value, ip)
+	tokens, err := h.service.Refresh(c.Request().Context(), cookie.Value, clientIP(c))
 	if err != nil {
 		if apperr.IsCode(err, apperr.CodeUnauthorized) {
-			h.clearRefreshCookie(w)
+			h.clearRefreshCookie(c)
 		}
 		return err
 	}
 
-	h.setRefreshCookie(w, tokens.RefreshToken, tokens.RefreshExpiresAt)
-	return server.WriteJSON(w, http.StatusOK, server.Map{
-		"access_token": tokens.AccessToken,
+	h.setRefreshCookie(c, tokens.RefreshToken, tokens.RefreshExpiresAt)
+	return c.JSON(http.StatusOK, TokenResponse{
+		AccessToken: tokens.AccessToken,
 	})
 }
 
-func (h *Handler) logout(w http.ResponseWriter, r *http.Request) error {
-	if cookie, err := r.Cookie("refresh_token"); err == nil && cookie.Value != "" {
-		if err := h.service.Logout(r.Context(), cookie.Value); err != nil {
-			slog.WarnContext(r.Context(), "failed to delete session during logout", "err", err)
+func (h *Handler) logout(c *echo.Context) error {
+	ctx := c.Request().Context()
+	if cookie, err := c.Cookie(refreshCookieName); err == nil && cookie.Value != "" {
+		if delErr := h.service.Logout(ctx, cookie.Value); delErr != nil {
+			slog.WarnContext(ctx, "failed to delete session during logout", "err", delErr)
 		}
 	}
 
-	h.clearRefreshCookie(w)
-	return server.WriteJSON(w, http.StatusOK, server.Map{
-		"message": "Successfully logged out",
+	h.clearRefreshCookie(c)
+	return c.JSON(http.StatusOK, MessageResponse{
+		Message: "Successfully logged out",
 	})
 }
 
-func (h *Handler) setRefreshCookie(w http.ResponseWriter, token string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec //  Secure flag is configured dynamically
-		Name:     "refresh_token",
+func (h *Handler) logoutAll(c *echo.Context) error {
+	userID, ok := middleware.GetUserID(c)
+	if !ok {
+		return apperr.New(apperr.CodeInternal, "failed to get user id from context")
+	}
+
+	if err := h.service.LogoutAll(c.Request().Context(), userID); err != nil {
+		return err
+	}
+
+	h.clearRefreshCookie(c)
+	return c.JSON(http.StatusOK, MessageResponse{
+		Message: "Successfully logged out from all sessions",
+	})
+}
+
+func (h *Handler) setRefreshCookie(c *echo.Context, token string, expires time.Time) {
+	c.SetCookie(&http.Cookie{ //nolint:gosec // Secure flag is configured via auth.secureCookies
+		Name:     refreshCookieName,
 		Value:    token,
 		HttpOnly: true,
-		Secure:   h.config.Auth.SecureCookies,
+		Secure:   h.secureCookies,
 		SameSite: http.SameSiteLaxMode,
 		Path:     "/api/auth",
 		Expires:  expires,
 	})
 }
 
-func (h *Handler) clearRefreshCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec //  Secure flag is configured dynamically
-		Name:     "refresh_token",
+func (h *Handler) clearRefreshCookie(c *echo.Context) {
+	c.SetCookie(&http.Cookie{ //nolint:gosec // Secure flag is configured via auth.secureCookies
+		Name:     refreshCookieName,
 		Value:    "",
 		HttpOnly: true,
-		Secure:   h.config.Auth.SecureCookies,
+		Secure:   h.secureCookies,
 		SameSite: http.SameSiteLaxMode,
 		Path:     "/api/auth",
 		Expires:  time.Now().Add(-1 * time.Hour),
 		MaxAge:   -1,
 	})
+}
+
+func clientIP(c *echo.Context) netip.Addr {
+	addr, err := netip.ParseAddr(c.RealIP())
+	if err != nil {
+		return netip.IPv4Unspecified()
+	}
+	return addr.Unmap()
 }

@@ -8,9 +8,16 @@ import (
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 )
 
+const (
+	minUsernameLen = 3
+	maxUsernameLen = 32
+	minPasswordLen = 8
+	maxPasswordLen = 72 // bcrypt hard input limit in bytes
+	maxEmailLen    = 254
+)
+
 func (r *RegisterRequest) Validate() error {
-	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
-	r.Username = strings.ToLower(strings.TrimSpace(r.Username))
+	r.Normalize()
 
 	errs := make(map[string]any)
 
@@ -20,11 +27,11 @@ func (r *RegisterRequest) Validate() error {
 		errs["email"] = "invalid email format"
 	}
 
-	if msg := validateUsername(r.Username); msg != "" {
+	if msg := validateRegisterUsername(r.Username); msg != "" {
 		errs["username"] = msg
 	}
 
-	if msg := validatePassword(r.Password); msg != "" {
+	if msg := validateRegisterPassword(r.Password); msg != "" {
 		errs["password"] = msg
 	}
 
@@ -35,52 +42,61 @@ func (r *RegisterRequest) Validate() error {
 }
 
 func (r *LoginRequest) Validate() error {
-	r.Username = strings.ToLower(strings.TrimSpace(r.Username))
+	r.Normalize()
 
 	errs := make(map[string]any)
 
-	if msg := validateUsername(r.Username); msg != "" {
-		errs["username"] = msg
+	if r.Username == "" {
+		errs["username"] = "username is required"
+	} else if len(r.Username) > maxEmailLen {
+		errs["username"] = "username is too long"
 	}
 
-	if msg := validatePassword(r.Password); msg != "" {
-		errs["password"] = msg
+	if r.Password == "" {
+		errs["password"] = "password is required"
+	} else if len(r.Password) > maxPasswordLen {
+		errs["password"] = "password must not exceed 72 bytes"
 	}
 
 	if len(errs) > 0 {
 		return apperr.NewValidation(errs)
 	}
+
 	return nil
 }
 
-func validateUsername(username string) string {
+func validateRegisterUsername(username string) string {
 	if username == "" {
 		return "username is required"
 	}
 
-	length := utf8.RuneCountInString(username)
-	if length < 3 || length > 32 {
+	if len(username) < minUsernameLen || len(username) > maxUsernameLen {
 		return "username must be between 3 and 32 characters"
 	}
 
-	for _, ch := range username {
-		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') {
-			return "username must contain only letters and numbers"
+	for i := range len(username) {
+		ch := username[i]
+		isLower := ch >= 'a' && ch <= 'z'
+		isDigit := ch >= '0' && ch <= '9'
+		isAllowedPunct := ch == '_' || ch == '-' || ch == '.'
+		if !isLower && !isDigit && !isAllowedPunct {
+			return "username may only contain letters, numbers, '_', '-', and '.'"
 		}
 	}
+
 	return ""
 }
 
-func validatePassword(password string) string {
+func validateRegisterPassword(password string) string {
 	if password == "" {
 		return "password is required"
 	}
 
-	if utf8.RuneCountInString(password) < 8 {
+	if utf8.RuneCountInString(password) < minPasswordLen {
 		return "password must be at least 8 characters"
 	}
 
-	if len(password) > 72 {
+	if len(password) > maxPasswordLen {
 		return "password must not exceed 72 bytes"
 	}
 
@@ -88,7 +104,7 @@ func validatePassword(password string) string {
 }
 
 func isValidEmail(email string) bool {
-	if len(email) > 254 {
+	if len(email) > maxEmailLen {
 		return false
 	}
 
@@ -98,6 +114,7 @@ func isValidEmail(email string) bool {
 	}
 
 	_, domain, ok := strings.Cut(email, "@")
-	return ok && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") &&
+	return ok && strings.Contains(domain, ".") &&
+		!strings.HasPrefix(domain, ".") &&
 		!strings.HasSuffix(domain, ".")
 }

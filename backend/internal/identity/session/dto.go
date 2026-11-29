@@ -4,28 +4,29 @@ import (
 	"net/netip"
 	"time"
 	"uuid"
-
-	"github.com/jethroTLOU/tokigura/internal/core/domain"
 )
 
-type CreateSessionDTO struct {
+type CreateParams struct {
 	UserID    uuid.UUID
-	Role      domain.Role
 	IP        netip.Addr
 	UserAgent string
 }
 
-type RotateSessionDTO struct {
+type RotateParams struct {
 	SessionID uuid.UUID
-	UserID    uuid.UUID
-	Role      domain.Role
 	OldHash   string
 	IP        netip.Addr
 }
+
 type UpdateRotatedParams struct {
 	ID        uuid.UUID
 	OldHash   string
 	NewHash   string
 	IP        netip.Addr
+	ExpiresAt time.Time
+}
+
+type IssuedToken struct {
+	Token     string
 	ExpiresAt time.Time
 }

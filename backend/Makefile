@@ -16,6 +16,9 @@ build:
 test:
 	go test -v -race ./...
 
+lint:
+	golangci-lint run
+
 mg-create:
 	@if [ -z "$(name)" ]; then \
 		echo "Specify migration name. Example: make mg-create name=init"; \
@@ -33,4 +36,4 @@ mg-status:
 	goose -env=$(GOOSE_ENV) status
 
 dev-clean:
-	@echo "Not implemented"
+	rm -rf bin

@@ -7,20 +7,14 @@ import (
 	"uuid"
 
 	"github.com/jethroTLOU/tokigura/internal/core/database"
-	"go.uber.org/fx"
 )
 
 type Repository struct {
 	db *database.DB
 }
 
-type RepositoryParams struct {
-	fx.In
-	DB *database.DB
-}
-
-func NewRepository(repo RepositoryParams) *Repository {
-	return &Repository{db: repo.DB}
+func NewRepository(db *database.DB) *Repository {
+	return &Repository{db: db}
 }
 
 func (r *Repository) Create(ctx context.Context, s *Session) error {
@@ -54,6 +48,18 @@ func (r *Repository) DeleteByTokenHash(ctx context.Context, hash string) error {
 	return nil
 }
 
+func (r *Repository) DeleteByID(ctx context.Context, id uuid.UUID) error {
+	_, err := r.db.Conn(ctx).
+		NewDelete().
+		Model((*Session)(nil)).
+		Where("id = ?", id).
+		Exec(ctx)
+	if err != nil {
+		return fmt.Errorf("session.repo.DeleteByID(session_id=%s): %w", id, err)
+	}
+	return nil
+}
+
 func (r *Repository) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error {
 	_, err := r.db.Conn(ctx).
 		NewDelete().
@@ -70,7 +76,7 @@ func (r *Repository) DeleteExpired(ctx context.Context) error {
 	_, err := r.db.Conn(ctx).
 		NewDelete().
 		Model((*Session)(nil)).
-		Where("expires_at < ?", time.Now()).
+		Where("expires_at < ?", time.Now().UTC()).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("session.repo.DeleteExpired: %w", err)
@@ -93,7 +99,11 @@ func (r *Repository) UpdateRotated(ctx context.Context, params UpdateRotatedPara
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("session.repo.UpdateRotated(session_id=%s) rows affected: %w", params.ID, err)
+		return fmt.Errorf(
+			"session.repo.UpdateRotated(session_id=%s) rows affected: %w",
+			params.ID,
+			err,
+		)
 	}
 
 	if rows == 0 {

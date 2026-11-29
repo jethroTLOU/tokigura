@@ -8,17 +8,24 @@ import (
 	"go.uber.org/fx"
 )
 
-func startCleanupWorker(lc fx.Lifecycle, s *Service) {
+const cleanupTimeout = 30 * time.Second
+
+func startCleanupWorker(lc fx.Lifecycle, s *Service, cfg Config) {
+	interval := cfg.CleanupInterval
+	if interval <= 0 {
+		interval = defaultCleanupInterval
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
 	lc.Append(fx.Hook{
 		OnStart: func(_ context.Context) error {
-			slog.Info("Starting session cleanup worker...")
+			slog.Info("Starting session cleanup worker...", "interval", interval)
 			go func() {
 				defer close(done)
 
-				ticker := time.NewTicker(24 * time.Hour)
+				ticker := time.NewTicker(interval)
 				defer ticker.Stop()
 
 				deleteExpired(ctx, s)
@@ -40,18 +47,21 @@ func startCleanupWorker(lc fx.Lifecycle, s *Service) {
 
 			select {
 			case <-done:
+				return nil
 			case <-stopCtx.Done():
 				return stopCtx.Err()
 			}
-			return nil
 		},
 	})
 }
 
-func deleteExpired(ctx context.Context, s *Service) {
+func deleteExpired(parent context.Context, s *Service) {
+	ctx, cancel := context.WithTimeout(parent, cleanupTimeout)
+	defer cancel()
+
 	if err := s.DeleteExpired(ctx); err != nil {
 		slog.ErrorContext(ctx, "failed to clean up expired sessions", "err", err)
-	} else {
-		slog.DebugContext(ctx, "cleaned up expired sessions")
+		return
 	}
+	slog.DebugContext(ctx, "cleaned up expired sessions")
 }

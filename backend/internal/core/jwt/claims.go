@@ -8,6 +8,5 @@ import (
 type Claims struct {
 	goJwt.RegisteredClaims
 
-	UserID string      `json:"user_id"`
-	Role   domain.Role `json:"role"`
+	Role domain.Role `json:"role"`
 }

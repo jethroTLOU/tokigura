@@ -2,95 +2,122 @@ package session
 
 import (
 	"context"
-	"fmt"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"time"
 	"uuid"
-
-	"github.com/jethroTLOU/tokigura/internal/core/domain"
-	"github.com/jethroTLOU/tokigura/internal/core/jwt"
-	"github.com/jethroTLOU/tokigura/pkg/cryptoutil"
 )
+
+const (
+	defaultSessionTTL      = 30 * 24 * time.Hour
+	defaultCleanupInterval = 24 * time.Hour
+	refreshTokenBytes      = 32
+)
+
+type Config struct {
+	TTL             time.Duration
+	CleanupInterval time.Duration
+}
 
 type repository interface {
 	Create(ctx context.Context, s *Session) error
-	DeleteByTokenHash(ctx context.Context, hash string) error
-	UpdateRotated(ctx context.Context, params UpdateRotatedParams) error
 	GetByTokenHash(ctx context.Context, hash string) (*Session, error)
+	DeleteByTokenHash(ctx context.Context, hash string) error
+	DeleteByID(ctx context.Context, id uuid.UUID) error
+	DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error
 	DeleteExpired(ctx context.Context) error
-}
-type jwtService interface {
-	GenerateTokenPair(userID uuid.UUID, role domain.Role) (*jwt.TokenPair, error)
+	UpdateRotated(ctx context.Context, params UpdateRotatedParams) error
 }
 
 type Service struct {
-	repository repository
-	jwtService jwtService
+	repo repository
+	ttl  time.Duration
 }
 
-func NewService(repo repository, jwtSvc jwtService) *Service {
+func NewService(repo repository, cfg Config) *Service {
+	ttl := cfg.TTL
+	if ttl <= 0 {
+		ttl = defaultSessionTTL
+	}
 	return &Service{
-		repository: repo,
-		jwtService: jwtSvc,
+		repo: repo,
+		ttl:  ttl,
 	}
 }
 
-func (s *Service) Create(ctx context.Context, dto CreateSessionDTO) (*jwt.TokenPair, error) {
-	tokens, err := s.jwtService.GenerateTokenPair(dto.UserID, dto.Role)
-	if err != nil {
-		return nil, fmt.Errorf("session.Create(user_id=%s): %w", dto.UserID, err)
-	}
+func (s *Service) Create(ctx context.Context, params CreateParams) (*IssuedToken, error) {
+	token := generateRefreshToken()
+	expiresAt := time.Now().UTC().Add(s.ttl)
 
 	sess := &Session{
 		ID:            uuid.NewV7(),
-		UserID:        dto.UserID,
-		TokenHash:     cryptoutil.SHA256Hex(tokens.RefreshToken),
-		DeviceInfo:    dto.UserAgent,
-		IPAddress:     dto.IP,
-		LastIPAddress: dto.IP,
-		ExpiresAt:     tokens.RefreshExpiresAt,
+		UserID:        params.UserID,
+		TokenHash:     hashToken(token),
+		DeviceInfo:    params.UserAgent,
+		IPAddress:     params.IP,
+		LastIPAddress: params.IP,
+		ExpiresAt:     expiresAt,
 	}
 
-	if err := s.repository.Create(ctx, sess); err != nil {
+	if err := s.repo.Create(ctx, sess); err != nil {
 		return nil, err
 	}
 
-	return tokens, nil
+	return &IssuedToken{
+		Token:     token,
+		ExpiresAt: expiresAt,
+	}, nil
 }
 
-func (s *Service) GetSessionByToken(ctx context.Context, refreshToken string) (*Session, error) {
-	hash := cryptoutil.SHA256Hex(refreshToken)
-	return s.repository.GetByTokenHash(ctx, hash)
+func (s *Service) GetByToken(ctx context.Context, refreshToken string) (*Session, error) {
+	return s.repo.GetByTokenHash(ctx, hashToken(refreshToken))
 }
 
-func (s *Service) DeleteByToken(ctx context.Context, refreshToken string) error {
-	hash := cryptoutil.SHA256Hex(refreshToken)
-	return s.repository.DeleteByTokenHash(ctx, hash)
-}
+func (s *Service) Rotate(ctx context.Context, params RotateParams) (*IssuedToken, error) {
+	token := generateRefreshToken()
+	expiresAt := time.Now().UTC().Add(s.ttl)
 
-func (s *Service) RotateSession(ctx context.Context, dto RotateSessionDTO) (*jwt.TokenPair, error) {
-	tokens, err := s.jwtService.GenerateTokenPair(dto.UserID, dto.Role)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"session.RotateSession(session_id=%s, user_id=%s): %w",
-			dto.SessionID, dto.UserID, err,
-		)
-	}
-
-	newHash := cryptoutil.SHA256Hex(tokens.RefreshToken)
-
-	err = s.repository.UpdateRotated(ctx, UpdateRotatedParams{
-		ID:        dto.SessionID,
-		OldHash:   dto.OldHash,
-		NewHash:   newHash,
-		IP:        dto.IP,
-		ExpiresAt: tokens.RefreshExpiresAt,
+	err := s.repo.UpdateRotated(ctx, UpdateRotatedParams{
+		ID:        params.SessionID,
+		OldHash:   params.OldHash,
+		NewHash:   hashToken(token),
+		IP:        params.IP,
+		ExpiresAt: expiresAt,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return tokens, nil
+	return &IssuedToken{
+		Token:     token,
+		ExpiresAt: expiresAt,
+	}, nil
+}
+
+func (s *Service) DeleteByToken(ctx context.Context, refreshToken string) error {
+	return s.repo.DeleteByTokenHash(ctx, hashToken(refreshToken))
+}
+
+func (s *Service) DeleteByID(ctx context.Context, id uuid.UUID) error {
+	return s.repo.DeleteByID(ctx, id)
+}
+
+func (s *Service) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error {
+	return s.repo.DeleteAllByUserID(ctx, userID)
 }
 
 func (s *Service) DeleteExpired(ctx context.Context) error {
-	return s.repository.DeleteExpired(ctx)
+	return s.repo.DeleteExpired(ctx)
+}
+
+func generateRefreshToken() string {
+	b := make([]byte, refreshTokenBytes)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

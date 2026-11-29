@@ -1,27 +1,22 @@
 package server
 
 import (
-	"net/http"
-
+	"github.com/labstack/echo/v5"
 	"go.uber.org/fx"
 )
 
 type Route interface {
-	Register(mux *http.ServeMux)
+	Register(api *echo.Group)
 }
 
 type RegisterRoutesParams struct {
 	fx.In
-	Mux    *http.ServeMux
+	API    *echo.Group
 	Routes []Route `group:"routes"`
 }
 
 func RegisterRoutes(p RegisterRoutesParams) {
-	apiMux := http.NewServeMux()
-
 	for _, r := range p.Routes {
-		r.Register(apiMux)
+		r.Register(p.API)
 	}
-
-	p.Mux.Handle("/api/", http.StripPrefix("/api", apiMux))
 }

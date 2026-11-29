@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
 	"go.uber.org/fx"
-	_ "modernc.org/sqlite" // nolint:revive // db
+	_ "modernc.org/sqlite" // Register pure-Go sqlite driver for database/sql.
 )
 
 //go:embed migrations/*.sql
@@ -20,7 +21,7 @@ var embedMigrations embed.FS
 type txKey struct{}
 
 type Config struct {
-	DSN string `json:"dsn"`
+	DSN string
 }
 
 type DB struct {
@@ -30,8 +31,7 @@ type DB struct {
 func New(lc fx.Lifecycle, cfg Config) (*DB, error) {
 	sqldb, err := sql.Open("sqlite", cfg.DSN)
 	if err != nil {
-		slog.Error("Failed to open SQLite", "error", err)
-		return nil, err
+		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
 
 	sqldb.SetMaxOpenConns(1)
@@ -44,12 +44,23 @@ func New(lc fx.Lifecycle, cfg Config) (*DB, error) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			if err := sqldb.PingContext(ctx); err != nil {
-				slog.ErrorContext(ctx, "Failed to ping SQLite", "err", err)
-				return err
+				_ = bunDB.Close()
+				return fmt.Errorf("ping sqlite: %w", err)
 			}
-			slog.InfoContext(ctx, "Connected to SQLite successfully", "dsn", cfg.DSN)
 
-			return runMigrations(ctx, sqldb)
+			// Ensure critical pragmas are active even when a custom DSN omits them.
+			if _, err := sqldb.ExecContext(ctx, "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"); err != nil {
+				_ = bunDB.Close()
+				return fmt.Errorf("configure sqlite pragmas: %w", err)
+			}
+
+			if err := runMigrations(ctx, sqldb); err != nil {
+				_ = bunDB.Close()
+				return fmt.Errorf("run migrations: %w", err)
+			}
+
+			slog.InfoContext(ctx, "SQLite database initialized")
+			return nil
 		},
 		OnStop: func(_ context.Context) error {
 			slog.Info("Closing SQLite connection...")
@@ -58,6 +69,10 @@ func New(lc fx.Lifecycle, cfg Config) (*DB, error) {
 	})
 
 	return db, nil
+}
+
+func (d *DB) Ping(ctx context.Context) error {
+	return d.PingContext(ctx)
 }
 
 func (d *DB) Conn(ctx context.Context) bun.IDB {
@@ -71,8 +86,8 @@ func (d *DB) WithTx(ctx context.Context, fn func(ctx context.Context) error) err
 	if _, ok := ctx.Value(txKey{}).(bun.Tx); ok {
 		return fn(ctx)
 	}
-	return d.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		return fn(context.WithValue(ctx, txKey{}, tx))
+	return d.RunInTx(ctx, nil, func(txCtx context.Context, tx bun.Tx) error {
+		return fn(context.WithValue(txCtx, txKey{}, tx))
 	})
 }
 
@@ -93,7 +108,7 @@ func runMigrations(ctx context.Context, sqldb *sql.DB) error {
 	}
 
 	for _, r := range results {
-		slog.Info("Applied migration", "version", r.Source.Version, "duration", r.Duration)
+		slog.InfoContext(ctx, "Applied migration", "version", r.Source.Version, "duration", r.Duration)
 	}
 
 	return nil

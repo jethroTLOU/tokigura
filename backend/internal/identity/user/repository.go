@@ -6,20 +6,14 @@ import (
 	"uuid"
 
 	"github.com/jethroTLOU/tokigura/internal/core/database"
-	"go.uber.org/fx"
 )
 
 type Repository struct {
 	db *database.DB
 }
 
-type RepositoryParams struct {
-	fx.In
-	DB *database.DB
-}
-
-func NewRepository(repo RepositoryParams) *Repository {
-	return &Repository{db: repo.DB}
+func NewRepository(db *database.DB) *Repository {
+	return &Repository{db: db}
 }
 
 func (r *Repository) Create(ctx context.Context, u *User) error {

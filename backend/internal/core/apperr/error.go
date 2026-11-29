@@ -36,10 +36,6 @@ func NewValidation(details map[string]any) *AppError {
 	}
 }
 
-func NewBindError(err error) *AppError {
-	return Wrap(err, CodeBadRequest, "Invalid request format. Please check the submitted data.")
-}
-
 func (e *AppError) Error() string {
 	if e.Err != nil {
 		return fmt.Sprintf("%s: %v", e.Message, e.Err)
@@ -56,7 +52,6 @@ func (e *AppError) With(key string, val any) *AppError {
 	if details == nil {
 		details = make(map[string]any, 1)
 	}
-
 	details[key] = val
 
 	return &AppError{

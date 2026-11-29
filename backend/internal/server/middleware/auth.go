@@ -1,9 +1,6 @@
 package middleware
 
 import (
-	"context"
-	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
 	"uuid"
@@ -11,105 +8,67 @@ import (
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
 	"github.com/jethroTLOU/tokigura/internal/core/jwt"
+	"github.com/labstack/echo/v5"
+)
+
+const (
+	ctxKeyUserID   = "auth_user_id"
+	ctxKeyUserRole = "auth_user_role"
 )
 
 type tokenParser interface {
-	Parse(tokenString string) (*jwt.Claims, error)
+	Parse(tokenString string) (*jwt.TokenPayload, error)
 }
-
-type (
-	userIDCtxKey   struct{}
-	userRoleCtxKey struct{}
-)
 
 type AuthMiddleware struct {
 	tokens tokenParser
 }
 
-func NewAuthMiddleware(tokens *jwt.Service) *AuthMiddleware {
+func NewAuthMiddleware(tokens tokenParser) *AuthMiddleware {
 	return &AuthMiddleware{tokens: tokens}
 }
 
-func (m *AuthMiddleware) Required(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authHeader := r.Header.Get("Authorization")
+func (m *AuthMiddleware) Required(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		authHeader := c.Request().Header.Get(echo.HeaderAuthorization)
 		tokenString, ok := strings.CutPrefix(authHeader, "Bearer ")
 		if !ok || tokenString == "" {
-			writeAuthError(
-				w,
-				http.StatusUnauthorized,
-				apperr.CodeUnauthorized,
-				"missing or invalid authorization header",
-			)
-			return
+			return apperr.New(apperr.CodeUnauthorized, "missing or invalid authorization header")
 		}
 
-		claims, err := m.tokens.Parse(tokenString)
+		payload, err := m.tokens.Parse(tokenString)
 		if err != nil {
-			writeAuthError(
-				w,
-				http.StatusUnauthorized,
-				apperr.CodeUnauthorized,
-				"invalid or expired token",
-			)
-			return
+			return apperr.New(apperr.CodeUnauthorized, "invalid or expired token")
 		}
 
-		userUUID, err := uuid.Parse(claims.UserID)
-		if err != nil {
-			writeAuthError(
-				w,
-				http.StatusUnauthorized,
-				apperr.CodeUnauthorized,
-				"invalid user id in token payload",
-			)
-			return
-		}
+		c.Set(ctxKeyUserID, payload.UserID)
+		c.Set(ctxKeyUserRole, payload.Role)
 
-		ctx := context.WithValue(r.Context(), userIDCtxKey{}, userUUID)
-		ctx = context.WithValue(ctx, userRoleCtxKey{}, claims.Role)
-
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func (m *AuthMiddleware) RequireRole(allowedRoles ...domain.Role) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			role, ok := GetUserRole(r.Context())
-			if !ok {
-				writeAuthError(w, http.StatusUnauthorized, apperr.CodeUnauthorized, "unauthorized")
-				return
-			}
-			if !slices.Contains(allowedRoles, role) {
-				writeAuthError(
-					w,
-					http.StatusForbidden,
-					apperr.CodeForbidden,
-					"insufficient permissions",
-				)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
+		return next(c)
 	}
 }
 
-func GetUserID(ctx context.Context) (uuid.UUID, bool) {
-	val, ok := ctx.Value(userIDCtxKey{}).(uuid.UUID)
+func (m *AuthMiddleware) RequireRole(allowedRoles ...domain.Role) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			role, ok := GetUserRole(c)
+			if !ok {
+				return apperr.New(apperr.CodeUnauthorized, "unauthorized")
+			}
+			if !slices.Contains(allowedRoles, role) {
+				return apperr.New(apperr.CodeForbidden, "insufficient permissions")
+			}
+			return next(c)
+		}
+	}
+}
+
+func GetUserID(c *echo.Context) (uuid.UUID, bool) {
+	val, ok := c.Get(ctxKeyUserID).(uuid.UUID)
 	return val, ok
 }
 
-func GetUserRole(ctx context.Context) (domain.Role, bool) {
-	val, ok := ctx.Value(userRoleCtxKey{}).(domain.Role)
+func GetUserRole(c *echo.Context) (domain.Role, bool) {
+	val, ok := c.Get(ctxKeyUserRole).(domain.Role)
 	return val, ok
-}
-
-func writeAuthError(w http.ResponseWriter, status int, code apperr.ErrorCode, msg string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"message": msg,
-		"code":    code,
-	})
 }

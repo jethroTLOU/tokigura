@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"time"
 
 	"github.com/jethroTLOU/tokigura/internal/core/config"
 	"github.com/jethroTLOU/tokigura/internal/core/database"
@@ -17,24 +17,28 @@ import (
 type moduleConfigs struct {
 	fx.Out
 
+	Logger   logger.Config
 	Server   server.Config
 	Database database.Config
 	Jwt      jwt.Config
+	Session  session.Config
+	Auth     auth.Config
 }
 
 func main() {
 	app := fx.New(
 		config.Module,
-		fx.Provide(provideModuleConfigs),
-		fx.Invoke(func(cfg *config.Config) {
-			logger.Init(cfg.LogsDir, cfg.Debug || config.IsDevMode())
-		}),
-		server.Module,
+		fx.Provide(
+			provideModuleConfigs,
+			func(db *database.DB) server.HealthChecker { return db },
+		),
+		logger.Module,
 		database.Module,
 		jwt.Module,
-		auth.Module,
-		session.Module,
+		server.Module,
 		user.Module,
+		session.Module,
+		auth.Module,
 	)
 
 	app.Run()
@@ -42,18 +46,29 @@ func main() {
 
 func provideModuleConfigs(cfg *config.Config) moduleConfigs {
 	return moduleConfigs{
-		Server: server.Config{
-			Port:         fmt.Sprintf(":%d", cfg.Server.Port),
-			AppName:      config.GetAppName(),
-			AllowOrigins: cfg.Server.AllowOrigins,
+		Logger: logger.Config{
+			LogsDir: cfg.LogsDir,
+			Debug:   cfg.Debug || config.IsDevMode(),
 		},
-		Jwt: jwt.Config{
-			JWTSecret:            cfg.Auth.JWTSecret,
-			AccessTokenDuration:  cfg.Auth.AccessTokenDuration,
-			RefreshTokenDuration: cfg.Auth.RefreshTokenDuration,
+		Server: server.Config{
+			Addr:           cfg.Server.Addr(),
+			AllowOrigins:   cfg.Server.AllowOrigins,
+			TrustedProxies: cfg.Server.TrustedProxies,
 		},
 		Database: database.Config{
 			DSN: cfg.Database,
+		},
+		Jwt: jwt.Config{
+			Secret:         cfg.Auth.JWTSecret,
+			Issuer:         config.AppName(),
+			AccessTokenTTL: cfg.Auth.AccessTokenTTL(),
+		},
+		Session: session.Config{
+			TTL:             cfg.Auth.RefreshTokenTTL(),
+			CleanupInterval: 24 * time.Hour,
+		},
+		Auth: auth.Config{
+			SecureCookies: cfg.Auth.SecureCookies,
 		},
 	}
 }

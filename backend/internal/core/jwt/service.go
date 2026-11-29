@@ -2,7 +2,7 @@ package jwt
 
 import (
 	"crypto/rand"
-	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -12,54 +12,49 @@ import (
 )
 
 type Config struct {
-	JWTSecret            string
-	AccessTokenDuration  int
-	RefreshTokenDuration int
+	Secret         string
+	Issuer         string
+	AccessTokenTTL time.Duration
+}
+
+type TokenPayload struct {
+	UserID uuid.UUID
+	Role   domain.Role
 }
 
 type Service struct {
-	secret               []byte
-	accessTokenDuration  int
-	refreshTokenDuration int
+	secret         []byte
+	issuer         string
+	accessTokenTTL time.Duration
 }
 
-func NewService(cfg Config) *Service {
+func NewService(cfg Config) (*Service, error) {
+	if cfg.Secret == "" {
+		return nil, errors.New("jwt secret must not be empty")
+	}
+	if cfg.AccessTokenTTL <= 0 {
+		return nil, errors.New("jwt access token TTL must be positive")
+	}
+	if cfg.Issuer == "" {
+		cfg.Issuer = "tokigura"
+	}
+
 	return &Service{
-		secret:               []byte(cfg.JWTSecret),
-		accessTokenDuration:  cfg.AccessTokenDuration,
-		refreshTokenDuration: cfg.RefreshTokenDuration,
-	}
-}
-
-func (s *Service) GenerateTokenPair(userID uuid.UUID, role domain.Role) (*TokenPair, error) {
-	refresh := s.GenerateRefreshToken()
-
-	access, err := s.GenerateAccessToken(userID, role)
-	if err != nil {
-		return nil, err
-	}
-
-	return &TokenPair{
-		RefreshToken:     refresh,
-		AccessToken:      access,
-		RefreshExpiresAt: time.Now().AddDate(0, 0, s.refreshTokenDuration),
+		secret:         []byte(cfg.Secret),
+		issuer:         cfg.Issuer,
+		accessTokenTTL: cfg.AccessTokenTTL,
 	}, nil
 }
 
-func (s *Service) GenerateRefreshToken() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func (s *Service) GenerateAccessToken(userID uuid.UUID, role domain.Role) (string, error) {
+	now := time.Now()
 	claims := Claims{
-		UserID: userID.String(),
-		Role:   role,
-		ExpiresAt: goJwt.NewNumericDate(
-			time.Now().Add(time.Duration(s.accessTokenDuration) * time.Minute),
-		),
-		IssuedAt: goJwt.NewNumericDate(time.Now()),
+		Issuer:    s.issuer,
+		Subject:   userID.String(),
+		ID:        rand.Text(),
+		IssuedAt:  goJwt.NewNumericDate(now),
+		ExpiresAt: goJwt.NewNumericDate(now.Add(s.accessTokenTTL)),
+		Role:      role,
 	}
 
 	token := goJwt.NewWithClaims(goJwt.SigningMethodHS256, claims)
@@ -70,24 +65,33 @@ func (s *Service) GenerateAccessToken(userID uuid.UUID, role domain.Role) (strin
 	return signed, nil
 }
 
-func (s *Service) Parse(tokenString string) (*Claims, error) {
+func (s *Service) Parse(tokenString string) (*TokenPayload, error) {
 	token, err := goJwt.ParseWithClaims(
 		tokenString,
 		&Claims{},
-		func(token *goJwt.Token) (any, error) {
-			if _, ok := token.Method.(*goJwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-			}
+		func(_ *goJwt.Token) (any, error) {
 			return s.secret, nil
 		},
+		goJwt.WithValidMethods([]string{goJwt.SigningMethodHS256.Alg()}),
+		goJwt.WithExpirationRequired(),
+		goJwt.WithIssuer(s.issuer),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
-		return claims, nil
+	claims, ok := token.Claims.(*Claims)
+	if !ok || !token.Valid {
+		return nil, errors.New("invalid token claims")
 	}
 
-	return nil, fmt.Errorf("invalid token")
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return nil, fmt.Errorf("invalid token subject: %w", err)
+	}
+
+	return &TokenPayload{
+		UserID: userID,
+		Role:   claims.Role,
+	}, nil
 }

@@ -2,6 +2,7 @@ package apperr
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 )
 
@@ -27,6 +28,21 @@ type AppError struct {
 
 func (e *AppError) Error() string {
 	return e.Message
+}
+
+func (e *AppError) With(key string, val any) *AppError {
+	details := maps.Clone(e.Details)
+	if details == nil {
+		details = make(map[string]any, 1)
+	}
+	details[key] = val
+
+	return &AppError{
+		Status:  e.Status,
+		Code:    e.Code,
+		Message: e.Message,
+		Details: details,
+	}
 }
 
 func BadRequest(msg string) *AppError {

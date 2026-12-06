@@ -60,7 +60,7 @@ func (s *Service) GenerateAccessToken(userID uuid.UUID, role domain.Role) (strin
 	token := goJwt.NewWithClaims(goJwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(s.secret)
 	if err != nil {
-		return "", fmt.Errorf("jwt.GenerateAccessToken(user_id=%s): %w", userID, err)
+		return "", fmt.Errorf("sign access token: %w", err)
 	}
 	return signed, nil
 }

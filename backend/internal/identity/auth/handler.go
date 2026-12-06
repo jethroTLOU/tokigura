@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -121,7 +122,7 @@ func (h *Handler) login(c *echo.Context) error {
 func (h *Handler) getMe(c *echo.Context) error {
 	userID, ok := middleware.GetUserID(c)
 	if !ok {
-		return apperr.New(apperr.CodeInternal, "failed to get user id from context")
+		return errors.New("user id missing from context")
 	}
 
 	u, err := h.service.Me(c.Request().Context(), userID)
@@ -141,7 +142,7 @@ func (h *Handler) getMe(c *echo.Context) error {
 func (h *Handler) refresh(c *echo.Context) error {
 	cookie, err := c.Cookie(refreshCookieName)
 	if err != nil || cookie.Value == "" {
-		return apperr.New(apperr.CodeUnauthorized, "missing refresh token")
+		return apperr.Unauthorized("missing refresh token")
 	}
 
 	tokens, err := h.service.Refresh(c.Request().Context(), cookie.Value, clientIP(c))
@@ -175,7 +176,7 @@ func (h *Handler) logout(c *echo.Context) error {
 func (h *Handler) logoutAll(c *echo.Context) error {
 	userID, ok := middleware.GetUserID(c)
 	if !ok {
-		return apperr.New(apperr.CodeInternal, "failed to get user id from context")
+		return errors.New("user id missing from context")
 	}
 
 	if err := h.service.LogoutAll(c.Request().Context(), userID); err != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
 	"github.com/jethroTLOU/tokigura/internal/core/jwt"
+	"github.com/jethroTLOU/tokigura/internal/core/logger"
 	"github.com/labstack/echo/v5"
 )
 
@@ -33,16 +34,19 @@ func (m *AuthMiddleware) Required(next echo.HandlerFunc) echo.HandlerFunc {
 		authHeader := c.Request().Header.Get(echo.HeaderAuthorization)
 		tokenString, ok := strings.CutPrefix(authHeader, "Bearer ")
 		if !ok || tokenString == "" {
-			return apperr.New(apperr.CodeUnauthorized, "missing or invalid authorization header")
+			return apperr.Unauthorized("missing or invalid authorization header")
 		}
 
 		payload, err := m.tokens.Parse(tokenString)
 		if err != nil {
-			return apperr.New(apperr.CodeUnauthorized, "invalid or expired token")
+			return apperr.Unauthorized("invalid or expired token")
 		}
 
 		c.Set(ctxKeyUserID, payload.UserID)
 		c.Set(ctxKeyUserRole, payload.Role)
+
+		req := c.Request()
+		c.SetRequest(req.WithContext(logger.WithUserID(req.Context(), payload.UserID.String())))
 
 		return next(c)
 	}
@@ -53,10 +57,10 @@ func (m *AuthMiddleware) RequireRole(allowedRoles ...domain.Role) echo.Middlewar
 		return func(c *echo.Context) error {
 			role, ok := GetUserRole(c)
 			if !ok {
-				return apperr.New(apperr.CodeUnauthorized, "unauthorized")
+				return apperr.Unauthorized("unauthorized")
 			}
 			if !slices.Contains(allowedRoles, role) {
-				return apperr.New(apperr.CodeForbidden, "insufficient permissions")
+				return apperr.Forbidden("insufficient permissions")
 			}
 			return next(c)
 		}

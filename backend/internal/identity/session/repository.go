@@ -19,7 +19,7 @@ func NewRepository(db *database.DB) *Repository {
 
 func (r *Repository) Create(ctx context.Context, s *Session) error {
 	if _, err := r.db.Conn(ctx).NewInsert().Model(s).Exec(ctx); err != nil {
-		return fmt.Errorf("session.repo.Create(session_id=%s, user_id=%s): %w", s.ID, s.UserID, err)
+		return fmt.Errorf("insert session: %w", err)
 	}
 	return nil
 }
@@ -31,7 +31,7 @@ func (r *Repository) GetByTokenHash(ctx context.Context, hash string) (*Session,
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, fmt.Errorf("session.repo.GetByTokenHash: %w", err)
+		return nil, fmt.Errorf("select session by token hash: %w", err)
 	}
 	return s, nil
 }
@@ -43,7 +43,7 @@ func (r *Repository) DeleteByTokenHash(ctx context.Context, hash string) error {
 		Where("token_hash = ?", hash).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("session.repo.DeleteByTokenHash: %w", err)
+		return fmt.Errorf("delete session by token hash: %w", err)
 	}
 	return nil
 }
@@ -55,7 +55,7 @@ func (r *Repository) DeleteByID(ctx context.Context, id uuid.UUID) error {
 		Where("id = ?", id).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("session.repo.DeleteByID(session_id=%s): %w", id, err)
+		return fmt.Errorf("delete session %s: %w", id, err)
 	}
 	return nil
 }
@@ -67,7 +67,7 @@ func (r *Repository) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) er
 		Where("user_id = ?", userID).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("session.repo.DeleteAllByUserID(user_id=%s): %w", userID, err)
+		return fmt.Errorf("delete sessions by user: %w", err)
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (r *Repository) DeleteExpired(ctx context.Context) error {
 		Where("expires_at < ?", time.Now().UTC()).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("session.repo.DeleteExpired: %w", err)
+		return fmt.Errorf("delete expired sessions: %w", err)
 	}
 	return nil
 }
@@ -94,16 +94,12 @@ func (r *Repository) UpdateRotated(ctx context.Context, params UpdateRotatedPara
 		Where("id = ? AND token_hash = ?", params.ID, params.OldHash).
 		Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("session.repo.UpdateRotated(session_id=%s): %w", params.ID, err)
+		return fmt.Errorf("update rotated session: %w", err)
 	}
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf(
-			"session.repo.UpdateRotated(session_id=%s) rows affected: %w",
-			params.ID,
-			err,
-		)
+		return fmt.Errorf("read rotated session rows affected: %w", err)
 	}
 
 	if rows == 0 {

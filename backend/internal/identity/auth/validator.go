@@ -36,7 +36,7 @@ func (r *RegisterRequest) Validate() error {
 	}
 
 	if len(errs) > 0 {
-		return apperr.NewValidation(errs)
+		return apperr.Validation(errs)
 	}
 	return nil
 }
@@ -59,7 +59,7 @@ func (r *LoginRequest) Validate() error {
 	}
 
 	if len(errs) > 0 {
-		return apperr.NewValidation(errs)
+		return apperr.Validation(errs)
 	}
 
 	return nil

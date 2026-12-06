@@ -9,7 +9,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
 	"github.com/jethroTLOU/tokigura/internal/identity/session"
 	"github.com/jethroTLOU/tokigura/internal/identity/user"
@@ -69,11 +68,7 @@ func NewService(users userService, sessions sessionService, jwt jwtService, tx t
 func (s *Service) Register(ctx context.Context, dto RegisterRequest) error {
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(dto.Password), bcryptCost)
 	if err != nil {
-		return fmt.Errorf(
-			"auth.Register(username=%s): %w",
-			dto.Username,
-			apperr.Wrap(err, apperr.CodeInternal, "failed to hash password"),
-		)
+		return fmt.Errorf("hash password: %w", err)
 	}
 
 	newUser := &user.User{
@@ -85,7 +80,10 @@ func (s *Service) Register(ctx context.Context, dto RegisterRequest) error {
 	}
 
 	if err := s.users.Create(ctx, newUser); err != nil {
-		return fmt.Errorf("auth.Register(username=%s): %w", dto.Username, err)
+		if errors.Is(err, user.ErrAlreadyExists) {
+			return err
+		}
+		return fmt.Errorf("create user %s: %w", newUser.ID, err)
 	}
 
 	return nil
@@ -96,24 +94,18 @@ func (s *Service) Login(ctx context.Context, dto LoginDTO) (*TokenPair, error) {
 	if err != nil {
 		if errors.Is(err, user.ErrNotFound) {
 			_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(dto.Password))
-			return nil, fmt.Errorf(
-				"auth.Login(username=%s, ip=%s): %w",
-				dto.Username, dto.IP, ErrInvalidCredentials,
-			)
+			return nil, ErrInvalidCredentials
 		}
-		return nil, fmt.Errorf("auth.Login(ip=%s): %w", dto.IP, err)
+		return nil, fmt.Errorf("find user: %w", err)
 	}
 
 	if cmpErr := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(dto.Password)); cmpErr != nil {
-		return nil, fmt.Errorf(
-			"auth.Login(user_id=%s, ip=%s): %w",
-			u.ID, dto.IP, ErrInvalidCredentials,
-		)
+		return nil, ErrInvalidCredentials
 	}
 
 	accessToken, err := s.jwt.GenerateAccessToken(u.ID, u.Role)
 	if err != nil {
-		return nil, fmt.Errorf("auth.Login(user_id=%s, ip=%s): %w", u.ID, dto.IP, err)
+		return nil, fmt.Errorf("generate access token for user %s: %w", u.ID, err)
 	}
 
 	issued, err := s.sessions.Create(ctx, session.CreateParams{
@@ -122,7 +114,7 @@ func (s *Service) Login(ctx context.Context, dto LoginDTO) (*TokenPair, error) {
 		UserAgent: dto.UserAgent,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("auth.Login(user_id=%s, ip=%s): %w", u.ID, dto.IP, err)
+		return nil, fmt.Errorf("create session for user %s: %w", u.ID, err)
 	}
 
 	return &TokenPair{
@@ -146,7 +138,10 @@ func (s *Service) Refresh(
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		sess, err := s.sessions.GetByToken(txCtx, refreshToken)
 		if err != nil {
-			return fmt.Errorf("auth.Refresh(ip=%s): %w", ip, err)
+			if errors.Is(err, session.ErrNotFound) {
+				return ErrInvalidSession
+			}
+			return fmt.Errorf("get session: %w", err)
 		}
 
 		if sess.ExpiresAt.Before(time.Now().UTC()) {
@@ -157,27 +152,21 @@ func (s *Service) Refresh(
 					"err", delErr,
 				)
 			}
-			return fmt.Errorf(
-				"auth.Refresh(ip=%s, session_id=%s, user_id=%s): %w",
-				ip, sess.ID, sess.UserID, ErrSessionExpired,
-			)
+			return ErrSessionExpired
 		}
 
 		u, err := s.users.FindByID(txCtx, sess.UserID)
 		if err != nil {
 			if errors.Is(err, user.ErrNotFound) {
 				_ = s.sessions.DeleteByID(txCtx, sess.ID)
-				return fmt.Errorf(
-					"auth.Refresh(ip=%s, session_id=%s, user_id=%s): %w",
-					ip, sess.ID, sess.UserID, ErrUserNotFound,
-				)
+				return ErrUserNotFound
 			}
-			return fmt.Errorf("auth.Refresh(ip=%s, session_id=%s): %w", ip, sess.ID, err)
+			return fmt.Errorf("find user %s: %w", sess.UserID, err)
 		}
 
 		accessToken, err := s.jwt.GenerateAccessToken(u.ID, u.Role)
 		if err != nil {
-			return fmt.Errorf("auth.Refresh(ip=%s, session_id=%s, user_id=%s): %w", ip, sess.ID, u.ID, err)
+			return fmt.Errorf("generate access token for user %s: %w", u.ID, err)
 		}
 
 		issued, err := s.sessions.Rotate(txCtx, session.RotateParams{
@@ -186,10 +175,10 @@ func (s *Service) Refresh(
 			IP:        ip,
 		})
 		if err != nil {
-			return fmt.Errorf(
-				"auth.Refresh(ip=%s, session_id=%s, user_id=%s): %w",
-				ip, sess.ID, sess.UserID, err,
-			)
+			if errors.Is(err, session.ErrNotFound) {
+				return ErrInvalidSession
+			}
+			return fmt.Errorf("rotate session %s: %w", sess.ID, err)
 		}
 
 		pair = &TokenPair{
@@ -208,14 +197,14 @@ func (s *Service) Refresh(
 
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	if err := s.sessions.DeleteByToken(ctx, refreshToken); err != nil {
-		return fmt.Errorf("auth.Logout: %w", err)
+		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
 }
 
 func (s *Service) LogoutAll(ctx context.Context, userID uuid.UUID) error {
 	if err := s.sessions.DeleteAllByUserID(ctx, userID); err != nil {
-		return fmt.Errorf("auth.LogoutAll(user_id=%s): %w", userID, err)
+		return fmt.Errorf("delete user sessions: %w", err)
 	}
 	return nil
 }

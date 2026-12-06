@@ -22,7 +22,7 @@ func (r *Repository) Create(ctx context.Context, u *User) error {
 		if database.IsUniqueViolation(err) {
 			return ErrAlreadyExists
 		}
-		return fmt.Errorf("user.repo.Create(user_id=%s): %w", u.ID, err)
+		return fmt.Errorf("insert user: %w", err)
 	}
 	return nil
 }
@@ -34,7 +34,7 @@ func (r *Repository) FindByUsername(ctx context.Context, username string) (*User
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, fmt.Errorf("user.repo.FindByUsername(username=%s): %w", username, err)
+		return nil, fmt.Errorf("select user by username: %w", err)
 	}
 	return u, nil
 }
@@ -46,7 +46,7 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*User, error) 
 		if database.IsNotFound(err) {
 			return nil, ErrNotFound
 		}
-		return nil, fmt.Errorf("user.repo.FindByID(user_id=%s): %w", id, err)
+		return nil, fmt.Errorf("select user by id: %w", err)
 	}
 	return u, nil
 }

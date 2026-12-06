@@ -16,7 +16,10 @@ type Config struct {
 	Debug   bool
 }
 
-type requestIDCtxKey struct{}
+type (
+	requestIDCtxKey struct{}
+	userIDCtxKey    struct{}
+)
 
 func WithRequestID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, requestIDCtxKey{}, id)
@@ -24,6 +27,15 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 
 func RequestID(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(requestIDCtxKey{}).(string)
+	return id, ok
+}
+
+func WithUserID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, userIDCtxKey{}, id)
+}
+
+func UserID(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(userIDCtxKey{}).(string)
 	return id, ok
 }
 
@@ -36,9 +48,16 @@ func (h *contextHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *contextHandler) Handle(ctx context.Context, r slog.Record) error {
-	if id, ok := RequestID(ctx); ok && id != "" {
+	reqID, hasReqID := RequestID(ctx)
+	userID, hasUserID := UserID(ctx)
+	if (hasReqID && reqID != "") || (hasUserID && userID != "") {
 		r = r.Clone()
-		r.AddAttrs(slog.String("request_id", id))
+		if hasReqID && reqID != "" {
+			r.AddAttrs(slog.String("request_id", reqID))
+		}
+		if hasUserID && userID != "" {
+			r.AddAttrs(slog.String("user_id", userID))
+		}
 	}
 	return h.next.Handle(ctx, r)
 }

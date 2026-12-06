@@ -2,63 +2,63 @@ package apperr
 
 import (
 	"errors"
-	"fmt"
-	"maps"
+	"net/http"
+)
+
+type ErrorCode string
+
+const (
+	CodeBadRequest       ErrorCode = "bad_request"
+	CodeValidationFailed ErrorCode = "validation_failed"
+	CodeUnauthorized     ErrorCode = "unauthorized"
+	CodeForbidden        ErrorCode = "forbidden"
+	CodeNotFound         ErrorCode = "not_found"
+	CodeConflict         ErrorCode = "conflict"
+	CodeTooManyRequests  ErrorCode = "too_many_requests"
+	CodeInternal         ErrorCode = "internal_error"
 )
 
 type AppError struct {
+	Status  int
 	Code    ErrorCode
 	Message string
 	Details map[string]any
-	Err     error
-}
-
-func New(code ErrorCode, message string) *AppError {
-	return &AppError{
-		Code:    code,
-		Message: message,
-	}
-}
-
-func Wrap(err error, code ErrorCode, message string) *AppError {
-	return &AppError{
-		Code:    code,
-		Message: message,
-		Err:     err,
-	}
-}
-
-func NewValidation(details map[string]any) *AppError {
-	return &AppError{
-		Code:    CodeValidationFailed,
-		Message: "Validation error.",
-		Details: details,
-	}
 }
 
 func (e *AppError) Error() string {
-	if e.Err != nil {
-		return fmt.Sprintf("%s: %v", e.Message, e.Err)
-	}
 	return e.Message
 }
 
-func (e *AppError) Unwrap() error {
-	return e.Err
+func BadRequest(msg string) *AppError {
+	return &AppError{Status: http.StatusBadRequest, Code: CodeBadRequest, Message: msg}
 }
 
-func (e *AppError) With(key string, val any) *AppError {
-	details := maps.Clone(e.Details)
-	if details == nil {
-		details = make(map[string]any, 1)
-	}
-	details[key] = val
+func Unauthorized(msg string) *AppError {
+	return &AppError{Status: http.StatusUnauthorized, Code: CodeUnauthorized, Message: msg}
+}
 
+func Forbidden(msg string) *AppError {
+	return &AppError{Status: http.StatusForbidden, Code: CodeForbidden, Message: msg}
+}
+
+func NotFound(msg string) *AppError {
+	return &AppError{Status: http.StatusNotFound, Code: CodeNotFound, Message: msg}
+}
+
+func Conflict(msg string) *AppError {
+	return &AppError{Status: http.StatusConflict, Code: CodeConflict, Message: msg}
+}
+
+func TooManyRequests(msg string) *AppError {
+	return &AppError{Status: http.StatusTooManyRequests, Code: CodeTooManyRequests, Message: msg}
+}
+
+func Validation(details map[string]any) *AppError {
 	return &AppError{
-		Code:    e.Code,
-		Message: e.Message,
+		Status:  http.StatusBadRequest,
+		Code:    CodeValidationFailed,
+		Message: "Validation error.",
 		Details: details,
-		Err:     e.Err,
 	}
 }
 

@@ -10,31 +10,16 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-var appErrorHTTPStatus = map[apperr.ErrorCode]int{
-	apperr.CodeConflict:         http.StatusConflict,
-	apperr.CodeValidationFailed: http.StatusBadRequest,
-	apperr.CodeInternal:         http.StatusInternalServerError,
-	apperr.CodeNotFound:         http.StatusNotFound,
-	apperr.CodeUnauthorized:     http.StatusUnauthorized,
-	apperr.CodeForbidden:        http.StatusForbidden,
-	apperr.CodeBadRequest:       http.StatusBadRequest,
-	apperr.CodeTooManyRequests:  http.StatusTooManyRequests,
-	apperr.CodePayloadTooLarge:  http.StatusRequestEntityTooLarge,
-	apperr.CodeMethodNotAllowed: http.StatusMethodNotAllowed,
-	apperr.CodeRequestTimeout:   http.StatusRequestTimeout,
-	apperr.CodeUnsupportedMedia: http.StatusUnsupportedMediaType,
-}
-
 var httpStatusAppCode = map[int]apperr.ErrorCode{
 	http.StatusBadRequest:            apperr.CodeBadRequest,
 	http.StatusUnauthorized:          apperr.CodeUnauthorized,
 	http.StatusForbidden:             apperr.CodeForbidden,
 	http.StatusNotFound:              apperr.CodeNotFound,
-	http.StatusMethodNotAllowed:      apperr.CodeMethodNotAllowed,
-	http.StatusRequestTimeout:        apperr.CodeRequestTimeout,
+	http.StatusMethodNotAllowed:      "method_not_allowed",
+	http.StatusRequestTimeout:        "request_timeout",
 	http.StatusConflict:              apperr.CodeConflict,
-	http.StatusRequestEntityTooLarge: apperr.CodePayloadTooLarge,
-	http.StatusUnsupportedMediaType:  apperr.CodeUnsupportedMedia,
+	http.StatusRequestEntityTooLarge: "payload_too_large",
+	http.StatusUnsupportedMediaType:  "unsupported_media_type",
 	http.StatusTooManyRequests:       apperr.CodeTooManyRequests,
 }
 
@@ -88,10 +73,9 @@ func handleAppError(
 	rootErr error,
 	appErr *apperr.AppError,
 ) {
-	status, exists := appErrorHTTPStatus[appErr.Code]
-	if !exists {
+	status := appErr.Status
+	if status == 0 {
 		status = http.StatusInternalServerError
-		slog.WarnContext(ctx, "application error code has no mapped http status", "code", appErr.Code)
 	}
 
 	if status >= http.StatusInternalServerError {

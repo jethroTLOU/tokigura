@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	refreshCookieName     = "refresh_token"
-	authRateLimitWindow   = time.Minute
-	registerLimitPerMin   = 5
-	loginLimitPerMin      = 5
-	refreshLimitPerMin    = 15
+	refreshCookieName   = "refresh_token"
+	authRateLimitWindow = time.Minute
+	registerLimitPerMin = 5
+	loginLimitPerMin    = 5
+	refreshLimitPerMin  = 15
 )
 
 type Config struct {

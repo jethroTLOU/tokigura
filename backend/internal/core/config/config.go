@@ -9,11 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/adrg/xdg"
 )
 
 const (
@@ -44,7 +41,7 @@ func (a AuthConfig) RefreshTokenTTL() time.Duration {
 type ServerConfig struct {
 	Port           int      `json:"port"`
 	AllowOrigins   []string `json:"allowOrigins"`
-	TrustedProxies []string `json:"trustedProxies,omitempty"`
+	TrustedProxies []string `json:"trustedProxies"`
 }
 
 func (s ServerConfig) Addr() string {
@@ -54,46 +51,33 @@ func (s ServerConfig) Addr() string {
 type Config struct {
 	Auth     AuthConfig   `json:"auth"`
 	Server   ServerConfig `json:"server"`
-	Database string       `json:"database"`
+	Database string       `json:"database"` // empty resolves to default SQLite DSN in app dir
 	Debug    bool         `json:"debug"`
-	LogsDir  string       `json:"logsDir"`
+	LogsDir  string       `json:"logsDir"` // empty resolves to default logs dir in app dir
 }
 
 func Load() (*Config, error) {
-	appName := AppName()
-
-	configDir := filepath.Join(xdg.ConfigHome, appName)
-	dataDir := filepath.Join(xdg.DataHome, appName)
-
-	configPath := filepath.Join(configDir, "config.json")
-	dbPath := filepath.Join(dataDir, "database.db")
-	logsDir := filepath.Join(dataDir, "logs")
-
-	if err := os.MkdirAll(configDir, 0o750); err != nil {
-		return nil, fmt.Errorf("create config dir: %w", err)
-	}
-	if err := os.MkdirAll(dataDir, 0o750); err != nil {
-		return nil, fmt.Errorf("create data dir: %w", err)
+	configRoot, err := os.UserConfigDir()
+	if err != nil {
+		return nil, fmt.Errorf("resolve user config dir: %w", err)
 	}
 
-	cfg := defaultConfig(dbPath, logsDir)
-
-	fileData, err := os.ReadFile(configPath) //nolint:gosec // path built from XDG config dir
-	switch {
-	case err == nil:
-		if unmarshalErr := json.Unmarshal(fileData, cfg); unmarshalErr != nil {
-			return nil, fmt.Errorf("parse config file %s: %w", configPath, unmarshalErr)
-		}
-	case errors.Is(err, os.ErrNotExist):
-		if saveErr := saveConfig(configPath, cfg); saveErr != nil {
-			return nil, saveErr
-		}
-	default:
-		return nil, fmt.Errorf("read config file %s: %w", configPath, err)
+	appDir := filepath.Join(configRoot, AppName())
+	if err := os.MkdirAll(appDir, 0o750); err != nil {
+		return nil, fmt.Errorf("create app dir: %w", err)
 	}
 
-	if err := applyEnvOverrides(cfg); err != nil {
+	cfg := defaultConfig()
+	configPath := filepath.Join(appDir, "config.json")
+	if err := loadOrCreateConfig(configPath, cfg); err != nil {
 		return nil, err
+	}
+
+	if strings.TrimSpace(cfg.Database) == "" {
+		cfg.Database = defaultDSN(filepath.Join(appDir, "database.db"))
+	}
+	if strings.TrimSpace(cfg.LogsDir) == "" {
+		cfg.LogsDir = filepath.Join(appDir, "logs")
 	}
 
 	if err := os.MkdirAll(cfg.LogsDir, 0o750); err != nil {
@@ -115,14 +99,22 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("auth.jwtSecret must be at least %d characters", minJWTSecretLen)
 	}
 	if c.Auth.AccessTokenDuration <= 0 {
-		return fmt.Errorf("auth.accessTokenDuration must be positive, got %d", c.Auth.AccessTokenDuration)
+		return fmt.Errorf(
+			"auth.accessTokenDuration must be positive, got %d",
+			c.Auth.AccessTokenDuration,
+		)
 	}
 	if c.Auth.RefreshTokenDuration <= 0 {
-		return fmt.Errorf("auth.refreshTokenDuration must be positive, got %d", c.Auth.RefreshTokenDuration)
+		return fmt.Errorf(
+			"auth.refreshTokenDuration must be positive, got %d",
+			c.Auth.RefreshTokenDuration,
+		)
 	}
+
 	if strings.TrimSpace(c.Database) == "" {
 		return errors.New("database must not be empty")
 	}
+
 	if strings.TrimSpace(c.LogsDir) == "" {
 		return errors.New("logsDir must not be empty")
 	}
@@ -141,21 +133,22 @@ func ParseProxyPrefix(raw string) (netip.Prefix, error) {
 	if strings.Contains(s, "/") {
 		return netip.ParsePrefix(s)
 	}
+
 	addr, err := netip.ParseAddr(s)
 	if err != nil {
 		return netip.Prefix{}, err
 	}
+
 	return netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen()), nil
 }
 
-func defaultConfig(dbPath, logsDir string) *Config {
+func defaultConfig() *Config {
 	return &Config{
-		Database: defaultDSN(dbPath),
-		Debug:    false,
-		LogsDir:  logsDir,
+		Debug: false,
 		Server: ServerConfig{
-			Port:         defaultPort,
-			AllowOrigins: append([]string(nil), defaultAllowOrigins...),
+			Port:           defaultPort,
+			AllowOrigins:   append([]string(nil), defaultAllowOrigins...),
+			TrustedProxies: []string{},
 		},
 		Auth: AuthConfig{
 			JWTSecret:            generateSecret(),
@@ -166,6 +159,37 @@ func defaultConfig(dbPath, logsDir string) *Config {
 	}
 }
 
+func loadOrCreateConfig(configPath string, cfg *Config) error {
+	data, err := os.ReadFile(configPath) //nolint:gosec // path built from config dir
+	if err == nil {
+		if err = json.Unmarshal(data, cfg); err != nil {
+			return fmt.Errorf("parse config file %s: %w", configPath, err)
+		}
+
+		return nil
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read config file %s: %w", configPath, err)
+	}
+
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal default config: %w", err)
+	}
+	raw = append(raw, '\n')
+
+	if err := os.WriteFile(
+		configPath,
+		raw,
+		0o600,
+	); err != nil { //nolint:gosec // path built from config dir
+		return fmt.Errorf("write config file %s: %w", configPath, err)
+	}
+
+	return nil
+}
+
 func defaultDSN(dbPath string) string {
 	return fmt.Sprintf(
 		"file:%s?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_synchronous=NORMAL&_txlock=immediate&_dqs=false",
@@ -173,87 +197,11 @@ func defaultDSN(dbPath string) string {
 	)
 }
 
-func saveConfig(configPath string, cfg *Config) error {
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal default config: %w", err)
-	}
-	if err := os.WriteFile(configPath, data, 0o600); err != nil {
-		return fmt.Errorf("write config file %s: %w", configPath, err)
-	}
-	return nil
-}
-
-func applyEnvOverrides(cfg *Config) error {
-	if v, ok := os.LookupEnv("TOKIGURA_PORT"); ok && v != "" {
-		port, err := strconv.Atoi(v)
-		if err != nil {
-			return fmt.Errorf("parse TOKIGURA_PORT: %w", err)
-		}
-		cfg.Server.Port = port
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_ALLOW_ORIGINS"); ok {
-		cfg.Server.AllowOrigins = splitCSV(v)
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_TRUSTED_PROXIES"); ok {
-		cfg.Server.TrustedProxies = splitCSV(v)
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_DATABASE"); ok && v != "" {
-		cfg.Database = v
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_LOGS_DIR"); ok && v != "" {
-		cfg.LogsDir = v
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_JWT_SECRET"); ok && v != "" {
-		cfg.Auth.JWTSecret = v
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_SECURE_COOKIES"); ok && v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return fmt.Errorf("parse TOKIGURA_SECURE_COOKIES: %w", err)
-		}
-		cfg.Auth.SecureCookies = b
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_DEBUG"); ok && v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return fmt.Errorf("parse TOKIGURA_DEBUG: %w", err)
-		}
-		cfg.Debug = b
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_ACCESS_TOKEN_MINUTES"); ok && v != "" {
-		mins, err := strconv.Atoi(v)
-		if err != nil {
-			return fmt.Errorf("parse TOKIGURA_ACCESS_TOKEN_MINUTES: %w", err)
-		}
-		cfg.Auth.AccessTokenDuration = mins
-	}
-	if v, ok := os.LookupEnv("TOKIGURA_REFRESH_TOKEN_DAYS"); ok && v != "" {
-		days, err := strconv.Atoi(v)
-		if err != nil {
-			return fmt.Errorf("parse TOKIGURA_REFRESH_TOKEN_DAYS: %w", err)
-		}
-		cfg.Auth.RefreshTokenDuration = days
-	}
-
-	return nil
-}
-
-func splitCSV(v string) []string {
-	parts := strings.Split(v, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if trimmed := strings.TrimSpace(p); trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
-
 func AppName() string {
 	if IsDevMode() {
 		return "tokigura_dev"
 	}
+
 	return "tokigura"
 }
 

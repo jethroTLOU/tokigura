@@ -5,7 +5,6 @@ run:
   tests: true
 
 linters:
-  disable-all: true
   enable:
     - unused
     - unparam
@@ -46,9 +45,3 @@ linters:
       errorf: true
       asserts: true
       comparison: true
-
-exclusions:
-  rules:
-    - text: "exported: exported var Module"
-      linters:
-        - revive

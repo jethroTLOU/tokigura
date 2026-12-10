@@ -29,7 +29,7 @@ func NewCSRFMiddleware(allowedOrigins []string) (*CSRFMiddleware, error) {
 func (m *CSRFMiddleware) Protect(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if err := m.cop.Check(c.Request()); err != nil {
-			return apperr.Forbidden("cross-origin request rejected")
+			return apperr.Forbidden("CSRF_REJECTED", "cross-origin request rejected")
 		}
 		return next(c)
 	}

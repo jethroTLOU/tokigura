@@ -28,7 +28,7 @@ func RateLimit(maxRequests int, window time.Duration) echo.MiddlewareFunc {
 	return echoMiddleware.RateLimiterWithConfig(echoMiddleware.RateLimiterConfig{
 		Store: store,
 		DenyHandler: func(_ *echo.Context, _ string, _ error) error {
-			return apperr.TooManyRequests("Too many requests")
+			return apperr.TooManyRequests("RATE_LIMIT_EXCEEDED", "Too many requests")
 		},
 	})
 }

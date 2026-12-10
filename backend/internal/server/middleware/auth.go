@@ -34,12 +34,12 @@ func (m *AuthMiddleware) Required(next echo.HandlerFunc) echo.HandlerFunc {
 		authHeader := c.Request().Header.Get(echo.HeaderAuthorization)
 		tokenString, ok := strings.CutPrefix(authHeader, "Bearer ")
 		if !ok || tokenString == "" {
-			return apperr.Unauthorized("missing or invalid authorization header")
+			return apperr.Unauthorized("AUTH_MISSING_TOKEN", "missing or invalid authorization header")
 		}
 
 		payload, err := m.tokens.Parse(tokenString)
 		if err != nil {
-			return apperr.Unauthorized("invalid or expired token")
+			return apperr.Unauthorized("AUTH_INVALID_TOKEN", "invalid or expired token")
 		}
 
 		c.Set(ctxKeyUserID, payload.UserID)
@@ -57,10 +57,10 @@ func (m *AuthMiddleware) RequireRole(allowedRoles ...domain.Role) echo.Middlewar
 		return func(c *echo.Context) error {
 			role, ok := GetUserRole(c)
 			if !ok {
-				return apperr.Unauthorized("unauthorized")
+				return apperr.Unauthorized("AUTH_UNAUTHORIZED", "unauthorized")
 			}
 			if !slices.Contains(allowedRoles, role) {
-				return apperr.Forbidden("insufficient permissions")
+				return apperr.Forbidden("AUTH_INSUFFICIENT_PERMISSIONS", "insufficient permissions")
 			}
 			return next(c)
 		}

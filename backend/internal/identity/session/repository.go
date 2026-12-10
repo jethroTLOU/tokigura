@@ -29,7 +29,7 @@ func (r *Repository) GetByTokenHash(ctx context.Context, hash string) (*Session,
 	err := r.db.Conn(ctx).NewSelect().Model(s).Where("token_hash = ?", hash).Scan(ctx)
 	if err != nil {
 		if database.IsNotFound(err) {
-			return nil, ErrNotFound
+			return nil, ErrNotFound.Wrap(err)
 		}
 		return nil, fmt.Errorf("select session by token hash: %w", err)
 	}

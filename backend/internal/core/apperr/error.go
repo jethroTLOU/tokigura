@@ -2,32 +2,51 @@ package apperr
 
 import (
 	"errors"
+	"fmt"
 	"maps"
-	"net/http"
 )
 
-type ErrorCode string
+type Kind uint8
 
 const (
-	CodeBadRequest       ErrorCode = "bad_request"
-	CodeValidationFailed ErrorCode = "validation_failed"
-	CodeUnauthorized     ErrorCode = "unauthorized"
-	CodeForbidden        ErrorCode = "forbidden"
-	CodeNotFound         ErrorCode = "not_found"
-	CodeConflict         ErrorCode = "conflict"
-	CodeTooManyRequests  ErrorCode = "too_many_requests"
-	CodeInternal         ErrorCode = "internal_error"
+	KindInternal Kind = iota
+	KindBadRequest
+	KindValidation
+	KindUnauthorized
+	KindForbidden
+	KindNotFound
+	KindConflict
+	KindTooManyRequests
 )
 
 type AppError struct {
-	Status  int
-	Code    ErrorCode
+	Kind    Kind
+	Code    string
 	Message string
 	Details map[string]any
+	Err     error
 }
 
 func (e *AppError) Error() string {
-	return e.Message
+	if e.Err != nil {
+		return fmt.Sprintf("%s: %s: %v", e.Code, e.Message, e.Err)
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+func (e *AppError) Unwrap() error {
+	return e.Err
+}
+
+func (e *AppError) Is(target error) bool {
+	t, ok := target.(*AppError) //nolint:errorlint // Is checks exact target type per errors.Is contract
+	return ok && e.Code != "" && e.Code == t.Code
+}
+
+func (e *AppError) Wrap(err error) *AppError {
+	cp := *e
+	cp.Err = err
+	return &cp
 }
 
 func (e *AppError) With(key string, val any) *AppError {
@@ -37,50 +56,47 @@ func (e *AppError) With(key string, val any) *AppError {
 	}
 	details[key] = val
 
+	cp := *e
+	cp.Details = details
+	return &cp
+}
+
+func BadRequest(code, msg string) *AppError {
+	return &AppError{Kind: KindBadRequest, Code: code, Message: msg}
+}
+
+func Validation(code, msg string, details map[string]any) *AppError {
 	return &AppError{
-		Status:  e.Status,
-		Code:    e.Code,
-		Message: e.Message,
+		Kind:    KindValidation,
+		Code:    code,
+		Message: msg,
 		Details: details,
 	}
 }
 
-func BadRequest(msg string) *AppError {
-	return &AppError{Status: http.StatusBadRequest, Code: CodeBadRequest, Message: msg}
+func Unauthorized(code, msg string) *AppError {
+	return &AppError{Kind: KindUnauthorized, Code: code, Message: msg}
 }
 
-func Unauthorized(msg string) *AppError {
-	return &AppError{Status: http.StatusUnauthorized, Code: CodeUnauthorized, Message: msg}
+func Forbidden(code, msg string) *AppError {
+	return &AppError{Kind: KindForbidden, Code: code, Message: msg}
 }
 
-func Forbidden(msg string) *AppError {
-	return &AppError{Status: http.StatusForbidden, Code: CodeForbidden, Message: msg}
+func NotFound(code, msg string) *AppError {
+	return &AppError{Kind: KindNotFound, Code: code, Message: msg}
 }
 
-func NotFound(msg string) *AppError {
-	return &AppError{Status: http.StatusNotFound, Code: CodeNotFound, Message: msg}
+func Conflict(code, msg string) *AppError {
+	return &AppError{Kind: KindConflict, Code: code, Message: msg}
 }
 
-func Conflict(msg string) *AppError {
-	return &AppError{Status: http.StatusConflict, Code: CodeConflict, Message: msg}
+func TooManyRequests(code, msg string) *AppError {
+	return &AppError{Kind: KindTooManyRequests, Code: code, Message: msg}
 }
 
-func TooManyRequests(msg string) *AppError {
-	return &AppError{Status: http.StatusTooManyRequests, Code: CodeTooManyRequests, Message: msg}
-}
-
-func Validation(details map[string]any) *AppError {
-	return &AppError{
-		Status:  http.StatusBadRequest,
-		Code:    CodeValidationFailed,
-		Message: "Validation error.",
-		Details: details,
-	}
-}
-
-func IsCode(err error, code ErrorCode) bool {
+func IsKind(err error, kind Kind) bool {
 	if appErr, ok := errors.AsType[*AppError](err); ok {
-		return appErr.Code == code
+		return appErr.Kind == kind
 	}
 	return false
 }

@@ -142,12 +142,12 @@ func (h *Handler) getMe(c *echo.Context) error {
 func (h *Handler) refresh(c *echo.Context) error {
 	cookie, err := c.Cookie(refreshCookieName)
 	if err != nil || cookie.Value == "" {
-		return apperr.Unauthorized("missing refresh token")
+		return ErrMissingRefreshToken
 	}
 
 	tokens, err := h.service.Refresh(c.Request().Context(), cookie.Value, clientIP(c))
 	if err != nil {
-		if apperr.IsCode(err, apperr.CodeUnauthorized) {
+		if apperr.IsKind(err, apperr.KindUnauthorized) {
 			h.clearRefreshCookie(c)
 		}
 		return err

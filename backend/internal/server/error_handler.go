@@ -7,26 +7,33 @@ import (
 	"net/http"
 
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
+	"github.com/jethroTLOU/tokigura/internal/core/logger"
 	"github.com/labstack/echo/v5"
 )
 
-var httpStatusAppCode = map[int]apperr.ErrorCode{
-	http.StatusBadRequest:            apperr.CodeBadRequest,
-	http.StatusUnauthorized:          apperr.CodeUnauthorized,
-	http.StatusForbidden:             apperr.CodeForbidden,
-	http.StatusNotFound:              apperr.CodeNotFound,
-	http.StatusMethodNotAllowed:      "method_not_allowed",
-	http.StatusRequestTimeout:        "request_timeout",
-	http.StatusConflict:              apperr.CodeConflict,
-	http.StatusRequestEntityTooLarge: "payload_too_large",
-	http.StatusUnsupportedMediaType:  "unsupported_media_type",
-	http.StatusTooManyRequests:       apperr.CodeTooManyRequests,
+const (
+	codeInternalError = "INTERNAL_ERROR"
+	codeBadRequest    = "BAD_REQUEST"
+)
+
+var httpStatusAppCode = map[int]string{
+	http.StatusBadRequest:            codeBadRequest,
+	http.StatusUnauthorized:          "UNAUTHORIZED",
+	http.StatusForbidden:             "FORBIDDEN",
+	http.StatusNotFound:              "NOT_FOUND",
+	http.StatusMethodNotAllowed:      "METHOD_NOT_ALLOWED",
+	http.StatusRequestTimeout:        "REQUEST_TIMEOUT",
+	http.StatusConflict:              "CONFLICT",
+	http.StatusRequestEntityTooLarge: "PAYLOAD_TOO_LARGE",
+	http.StatusUnsupportedMediaType:  "UNSUPPORTED_MEDIA_TYPE",
+	http.StatusTooManyRequests:       "TOO_MANY_REQUESTS",
 }
 
 type errorResponse struct {
-	Code    apperr.ErrorCode `json:"code"`
-	Message string           `json:"message"`
-	Details map[string]any   `json:"details,omitempty"`
+	Code      string         `json:"code"`
+	Message   string         `json:"message"`
+	Details   map[string]any `json:"details,omitempty"`
+	RequestID string         `json:"request_id,omitempty"`
 }
 
 func newErrorHandler() echo.HTTPErrorHandler {
@@ -62,7 +69,7 @@ func newErrorHandler() echo.HTTPErrorHandler {
 			"path", req.URL.Path,
 			"err", err,
 		)
-		writeErrorJSON(c, http.StatusInternalServerError, apperr.CodeInternal, "Internal Server Error", nil)
+		writeErrorJSON(c, http.StatusInternalServerError, codeInternalError, "Internal Server Error", nil)
 	}
 }
 
@@ -73,10 +80,7 @@ func handleAppError(
 	rootErr error,
 	appErr *apperr.AppError,
 ) {
-	status := appErr.Status
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
+	status := kindToHTTPStatus(appErr.Kind)
 
 	if status >= http.StatusInternalServerError {
 		slog.ErrorContext(ctx, "internal server error",
@@ -86,7 +90,7 @@ func handleAppError(
 			"details", appErr.Details,
 			"err", rootErr,
 		)
-		writeErrorJSON(c, status, apperr.CodeInternal, "Internal Server Error", nil)
+		writeErrorJSON(c, status, codeInternalError, "Internal Server Error", nil)
 		return
 	}
 
@@ -124,13 +128,13 @@ func handleEchoError(
 			"status", status,
 			"err", rootErr,
 		)
-		writeErrorJSON(c, status, apperr.CodeInternal, http.StatusText(status), nil)
+		writeErrorJSON(c, status, codeInternalError, http.StatusText(status), nil)
 		return
 	}
 
 	code, ok := httpStatusAppCode[status]
 	if !ok {
-		code = apperr.CodeBadRequest
+		code = codeBadRequest
 	}
 
 	msg := http.StatusText(status)
@@ -152,7 +156,7 @@ func handleEchoError(
 func writeErrorJSON(
 	c *echo.Context,
 	status int,
-	code apperr.ErrorCode,
+	code string,
 	message string,
 	details map[string]any,
 ) {
@@ -163,12 +167,35 @@ func writeErrorJSON(
 		return
 	}
 
+	reqID, _ := logger.RequestID(c.Request().Context())
 	payload := errorResponse{
-		Code:    code,
-		Message: message,
-		Details: details,
+		Code:      code,
+		Message:   message,
+		Details:   details,
+		RequestID: reqID,
 	}
 	if err := c.JSON(status, payload); err != nil {
 		slog.DebugContext(c.Request().Context(), "failed to write error json response", "err", err)
+	}
+}
+
+func kindToHTTPStatus(k apperr.Kind) int {
+	switch k {
+	case apperr.KindBadRequest:
+		return http.StatusBadRequest
+	case apperr.KindValidation:
+		return http.StatusUnprocessableEntity
+	case apperr.KindUnauthorized:
+		return http.StatusUnauthorized
+	case apperr.KindForbidden:
+		return http.StatusForbidden
+	case apperr.KindNotFound:
+		return http.StatusNotFound
+	case apperr.KindConflict:
+		return http.StatusConflict
+	case apperr.KindTooManyRequests:
+		return http.StatusTooManyRequests
+	default:
+		return http.StatusInternalServerError
 	}
 }

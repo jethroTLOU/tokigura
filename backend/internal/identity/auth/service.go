@@ -139,7 +139,7 @@ func (s *Service) Refresh(
 		sess, err := s.sessions.GetByToken(txCtx, refreshToken)
 		if err != nil {
 			if errors.Is(err, session.ErrNotFound) {
-				return ErrInvalidSession
+				return ErrInvalidSession.Wrap(err)
 			}
 			return fmt.Errorf("get session: %w", err)
 		}
@@ -159,7 +159,7 @@ func (s *Service) Refresh(
 		if err != nil {
 			if errors.Is(err, user.ErrNotFound) {
 				_ = s.sessions.DeleteByID(txCtx, sess.ID)
-				return ErrUserNotFound
+				return ErrUserNotFound.Wrap(err)
 			}
 			return fmt.Errorf("find user %s: %w", sess.UserID, err)
 		}
@@ -176,7 +176,7 @@ func (s *Service) Refresh(
 		})
 		if err != nil {
 			if errors.Is(err, session.ErrNotFound) {
-				return ErrInvalidSession
+				return ErrInvalidSession.Wrap(err)
 			}
 			return fmt.Errorf("rotate session %s: %w", sess.ID, err)
 		}

@@ -5,11 +5,12 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
 	"github.com/jethroTLOU/tokigura/internal/core/jwt"
 	"github.com/jethroTLOU/tokigura/internal/core/logger"
-	"github.com/labstack/echo/v5"
 )
 
 const (
@@ -34,7 +35,10 @@ func (m *AuthMiddleware) Required(next echo.HandlerFunc) echo.HandlerFunc {
 		authHeader := c.Request().Header.Get(echo.HeaderAuthorization)
 		tokenString, ok := strings.CutPrefix(authHeader, "Bearer ")
 		if !ok || tokenString == "" {
-			return apperr.Unauthorized("AUTH_MISSING_TOKEN", "missing or invalid authorization header")
+			return apperr.Unauthorized(
+				"AUTH_MISSING_TOKEN",
+				"missing or invalid authorization header",
+			)
 		}
 
 		payload, err := m.tokens.Parse(tokenString)
@@ -59,9 +63,11 @@ func (m *AuthMiddleware) RequireRole(allowedRoles ...domain.Role) echo.Middlewar
 			if !ok {
 				return apperr.Unauthorized("AUTH_UNAUTHORIZED", "unauthorized")
 			}
+
 			if !slices.Contains(allowedRoles, role) {
 				return apperr.Forbidden("AUTH_INSUFFICIENT_PERMISSIONS", "insufficient permissions")
 			}
+
 			return next(c)
 		}
 	}

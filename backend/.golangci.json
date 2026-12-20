@@ -1,0 +1,278 @@
+{
+  "version": "2",
+  "run": {
+    "timeout": "5m",
+    "tests": true
+  },
+  "linters": {
+    "default": "none",
+    "enable": [
+      "asasalint",
+      "asciicheck",
+      "bidichk",
+      "bodyclose",
+      "canonicalheader",
+      "containedctx",
+      "contextcheck",
+      "copyloopvar",
+      "depguard",
+      "dogsled",
+      "dupword",
+      "durationcheck",
+      "errcheck",
+      "errchkjson",
+      "errname",
+      "errorlint",
+      "exhaustive",
+      "exptostd",
+      "fatcontext",
+      "forcetypeassert",
+      "gocheckcompilerdirectives",
+      "gochecknoinits",
+      "gocognit",
+      "gocritic",
+      "gosec",
+      "govet",
+      "ineffassign",
+      "intrange",
+      "loggercheck",
+      "makezero",
+      "mirror",
+      "misspell",
+      "modernize",
+      "nestif",
+      "nilerr",
+      "nilnesserr",
+      "nilnil",
+      "noctx",
+      "nolintlint",
+      "nosprintfhostport",
+      "perfsprint",
+      "prealloc",
+      "predeclared",
+      "reassign",
+      "recvcheck",
+      "revive",
+      "rowserrcheck",
+      "sloglint",
+      "sqlclosecheck",
+      "staticcheck",
+      "thelper",
+      "tparallel",
+      "unconvert",
+      "unparam",
+      "unqueryvet",
+      "unused",
+      "usestdlibvars",
+      "usetesting",
+      "wastedassign",
+      "whitespace",
+      "wrapcheck"
+    ],
+    "settings": {
+      "depguard": {
+        "rules": {
+          "forbid-unsafe-stdlib": {
+            "files": ["$all"],
+            "deny": [
+              {
+                "pkg": "math/rand$",
+                "desc": "Use math/rand/v2 or crypto/rand instead of deprecated math/rand"
+              },
+              {
+                "pkg": "io/ioutil",
+                "desc": "Use io and os packages instead of deprecated io/ioutil"
+              },
+              {
+                "pkg": "github.com/pkg/errors",
+                "desc": "Use standard errors and fmt.Errorf with %w"
+              }
+            ]
+          },
+          "core-isolation": {
+            "files": ["**/internal/core/**"],
+            "deny": [
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/identity",
+                "desc": "internal/core must not depend on identity modules"
+              },
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/server",
+                "desc": "internal/core must not depend on server layer"
+              }
+            ]
+          },
+          "user-module-isolation": {
+            "files": ["**/internal/identity/user/**"],
+            "deny": [
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/identity/auth",
+                "desc": "user module must not depend on auth module"
+              },
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/identity/session",
+                "desc": "user module must not depend on session module"
+              },
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/server",
+                "desc": "user module must not depend on server layer"
+              }
+            ]
+          },
+          "session-module-isolation": {
+            "files": ["**/internal/identity/session/**"],
+            "deny": [
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/identity/auth",
+                "desc": "session module must not depend on auth module"
+              },
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/identity/user",
+                "desc": "session module must not depend on user module"
+              },
+              {
+                "pkg": "github.com/jethroTLOU/tokigura/internal/server",
+                "desc": "session module must not depend on server layer"
+              }
+            ]
+          }
+        }
+      },
+      "errcheck": {
+        "check-type-assertions": true,
+        "check-blank": true
+      },
+      "errorlint": {
+        "errorf": true,
+        "asserts": true,
+        "comparison": true
+      },
+      "exhaustive": {
+        "check": ["switch", "map"],
+        "default-signifies-exhaustive": false
+      },
+      "gocognit": {
+        "min-complexity": 20
+      },
+      "gocritic": {
+        "enabled-tags": [
+          "diagnostic",
+          "style",
+          "performance",
+          "opinionated"
+        ],
+        "disabled-checks": [
+          "ifElseChain",
+          "hugeParam",
+          "whyNoLint"
+        ]
+      },
+      "govet": {
+        "enable-all": true,
+        "disable": [
+          "fieldalignment"
+        ]
+      },
+      "nestif": {
+        "min-complexity": 5
+      },
+      "nolintlint": {
+        "allow-unused": false,
+        "require-explanation": true,
+        "require-specific": true
+      },
+      "revive": {
+        "enable-all-rules": false,
+        "rules": [
+          { "name": "blank-imports" },
+          { "name": "context-as-argument" },
+          { "name": "context-keys-type" },
+          { "name": "dot-imports" },
+          { "name": "early-return" },
+          { "name": "empty-block" },
+          { "name": "error-naming" },
+          { "name": "error-return" },
+          { "name": "error-strings" },
+          { "name": "errorf" },
+          { "name": "if-return" },
+          { "name": "increment-decrement" },
+          { "name": "indent-error-flow" },
+          { "name": "range" },
+          { "name": "receiver-naming" },
+          { "name": "redefines-builtin-id" },
+          { "name": "superfluous-else" },
+          { "name": "time-naming" },
+          { "name": "unexported-return" },
+          { "name": "unreachable-code" },
+          { "name": "unused-parameter" },
+          { "name": "var-declaration" },
+          { "name": "var-naming" }
+        ]
+      },
+      "sloglint": {
+        "no-mixed-args": true,
+        "context": "scope",
+        "static-msg": true,
+        "no-raw-keys": false,
+        "key-naming-case": "snake"
+      },
+      "staticcheck": {
+        "checks": [
+          "all",
+          "-ST1000"
+        ]
+      },
+      "wrapcheck": {
+        "ignore-sigs": [
+          ".Errorf(",
+          "errors.New(",
+          "errors.Unwrap(",
+          "errors.Join(",
+          ".Wrap(",
+          ".Wrapf(",
+          ".With(",
+          ".WithMessage(",
+          ".WithMessagef(",
+          ".WithStack(",
+          ".Validate(",
+          ".Handle("
+        ],
+        "ignore-package-globs": [
+          "github.com/jethroTLOU/tokigura/internal/core/apperr",
+          "github.com/jethroTLOU/tokigura/internal/identity/*",
+          "github.com/labstack/echo/v5"
+        ]
+      }
+    },
+    "exclusions": {
+      "generated": "lax",
+      "rules": [
+        {
+          "path": "_test\\.go",
+          "linters": [
+            "gocognit",
+            "gosec",
+            "wrapcheck"
+          ]
+        }
+      ]
+    }
+  },
+  "formatters": {
+    "enable": [
+      "gofmt",
+      "goimports"
+    ],
+    "settings": {
+      "goimports": {
+        "local-prefixes": [
+          "github.com/jethroTLOU/tokigura"
+        ]
+      }
+    }
+  },
+  "issues": {
+    "max-issues-per-linter": 0,
+    "max-same-issues": 0
+  }
+}

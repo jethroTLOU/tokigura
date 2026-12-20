@@ -1,9 +1,10 @@
 package server
 
 import (
+	"go.uber.org/fx"
+
 	"github.com/jethroTLOU/tokigura/internal/core/jwt"
 	"github.com/jethroTLOU/tokigura/internal/server/middleware"
-	"go.uber.org/fx"
 )
 
 var Module = fx.Module("server",

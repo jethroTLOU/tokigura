@@ -1,7 +1,7 @@
 package main
 
 import (
-	"time"
+	"go.uber.org/fx"
 
 	"github.com/jethroTLOU/tokigura/internal/core/config"
 	"github.com/jethroTLOU/tokigura/internal/core/database"
@@ -11,7 +11,6 @@ import (
 	"github.com/jethroTLOU/tokigura/internal/identity/session"
 	"github.com/jethroTLOU/tokigura/internal/identity/user"
 	"github.com/jethroTLOU/tokigura/internal/server"
-	"go.uber.org/fx"
 )
 
 type moduleConfigs struct {
@@ -61,11 +60,11 @@ func provideModuleConfigs(cfg *config.Config) moduleConfigs {
 		Jwt: jwt.Config{
 			Secret:         cfg.Auth.JWTSecret,
 			Issuer:         config.AppName(),
-			AccessTokenTTL: cfg.Auth.AccessTokenTTL(),
+			AccessTokenTTL: cfg.Auth.AccessTokenTTL,
 		},
 		Session: session.Config{
-			TTL:             cfg.Auth.RefreshTokenTTL(),
-			CleanupInterval: 24 * time.Hour,
+			TTL:             cfg.Auth.RefreshTokenTTL,
+			CleanupInterval: cfg.Session.CleanupInterval,
 		},
 		Auth: auth.Config{
 			SecureCookies: cfg.Auth.SecureCookies,

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.uber.org/fx"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -72,35 +73,45 @@ func (h *contextHandler) WithGroup(name string) slog.Handler {
 
 func New(lc fx.Lifecycle, cfg Config) *slog.Logger {
 	log, closer := Init(cfg.LogsDir, cfg.Debug)
-	lc.Append(fx.Hook{
-		OnStop: func(_ context.Context) error {
-			return closer.Close()
-		},
-	})
+	if closer != nil {
+		lc.Append(fx.Hook{
+			OnStop: func(_ context.Context) error {
+				return closer.Close()
+			},
+		})
+	}
 	return log
 }
 
 func Init(logDir string, debug bool) (*slog.Logger, io.Closer) {
-	logWriter := &lumberjack.Logger{
-		Filename:   filepath.Join(logDir, "app.log"),
-		MaxSize:    50,
-		MaxBackups: 5,
-		MaxAge:     30,
-		Compress:   true,
-	}
-
 	level := slog.LevelInfo
 	if debug {
 		level = slog.LevelDebug
 	}
 
-	multiWriter := io.MultiWriter(os.Stdout, logWriter)
-	baseHandler := slog.NewTextHandler(multiWriter, &slog.HandlerOptions{
+	var (
+		writer io.Writer = os.Stdout
+		closer io.Closer
+	)
+
+	if dir := strings.TrimSpace(logDir); dir != "" {
+		logWriter := &lumberjack.Logger{
+			Filename:   filepath.Join(dir, "app.log"),
+			MaxSize:    50,
+			MaxBackups: 5,
+			MaxAge:     30,
+			Compress:   true,
+		}
+		writer = io.MultiWriter(os.Stdout, logWriter)
+		closer = logWriter
+	}
+
+	baseHandler := slog.NewTextHandler(writer, &slog.HandlerOptions{
 		Level: level,
 	})
 
 	log := slog.New(&contextHandler{next: baseHandler})
 	slog.SetDefault(log)
 
-	return log, logWriter
+	return log, closer
 }

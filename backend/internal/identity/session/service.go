@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"time"
 	"uuid"
+
+	"github.com/jethroTLOU/tokigura/internal/core/database"
 )
 
 const (
@@ -20,28 +22,19 @@ type Config struct {
 	CleanupInterval time.Duration
 }
 
-type repository interface {
-	Create(ctx context.Context, s *Session) error
-	GetByTokenHash(ctx context.Context, hash string) (*Session, error)
-	DeleteByTokenHash(ctx context.Context, hash string) error
-	DeleteByID(ctx context.Context, id uuid.UUID) error
-	DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error
-	DeleteExpired(ctx context.Context) error
-	UpdateRotated(ctx context.Context, params UpdateRotatedParams) error
-}
-
 type Service struct {
-	repo repository
+	repo *repository
 	ttl  time.Duration
 }
 
-func NewService(repo repository, cfg Config) *Service {
+func NewService(db *database.DB, cfg Config) *Service {
 	ttl := cfg.TTL
 	if ttl <= 0 {
 		ttl = defaultSessionTTL
 	}
+
 	return &Service{
-		repo: repo,
+		repo: newRepository(db),
 		ttl:  ttl,
 	}
 }
@@ -60,7 +53,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (*IssuedToken
 		ExpiresAt:     expiresAt,
 	}
 
-	if err := s.repo.Create(ctx, sess); err != nil {
+	if err := s.repo.create(ctx, sess); err != nil {
 		return nil, err
 	}
 
@@ -71,14 +64,18 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (*IssuedToken
 }
 
 func (s *Service) GetByToken(ctx context.Context, refreshToken string) (*Session, error) {
-	return s.repo.GetByTokenHash(ctx, hashToken(refreshToken))
+	return s.repo.getByTokenHash(ctx, hashToken(refreshToken))
+}
+
+func (s *Service) GetByTokenForUpdate(ctx context.Context, refreshToken string) (*Session, error) {
+	return s.repo.getByTokenHashForUpdate(ctx, hashToken(refreshToken))
 }
 
 func (s *Service) Rotate(ctx context.Context, params RotateParams) (*IssuedToken, error) {
 	token := generateRefreshToken()
 	expiresAt := time.Now().UTC().Add(s.ttl)
 
-	err := s.repo.UpdateRotated(ctx, UpdateRotatedParams{
+	err := s.repo.updateRotated(ctx, updateRotatedParams{
 		ID:        params.SessionID,
 		OldHash:   params.OldHash,
 		NewHash:   hashToken(token),
@@ -96,19 +93,19 @@ func (s *Service) Rotate(ctx context.Context, params RotateParams) (*IssuedToken
 }
 
 func (s *Service) DeleteByToken(ctx context.Context, refreshToken string) error {
-	return s.repo.DeleteByTokenHash(ctx, hashToken(refreshToken))
+	return s.repo.deleteByTokenHash(ctx, hashToken(refreshToken))
 }
 
 func (s *Service) DeleteByID(ctx context.Context, id uuid.UUID) error {
-	return s.repo.DeleteByID(ctx, id)
+	return s.repo.deleteByID(ctx, id)
 }
 
 func (s *Service) DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error {
-	return s.repo.DeleteAllByUserID(ctx, userID)
+	return s.repo.deleteAllByUserID(ctx, userID)
 }
 
 func (s *Service) DeleteExpired(ctx context.Context) error {
-	return s.repo.DeleteExpired(ctx)
+	return s.repo.deleteExpired(ctx)
 }
 
 func generateRefreshToken() string {

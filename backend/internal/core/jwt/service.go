@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	goJwt "github.com/golang-jwt/jwt/v5"
+
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
 )
 
@@ -77,7 +78,7 @@ func (s *Service) Parse(tokenString string) (*TokenPayload, error) {
 		goJwt.WithIssuer(s.issuer),
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse access token: %w", err)
 	}
 
 	claims, ok := token.Claims.(*Claims)

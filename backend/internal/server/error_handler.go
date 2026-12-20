@@ -6,9 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/jethroTLOU/tokigura/internal/core/logger"
-	"github.com/labstack/echo/v5"
 )
 
 const (
@@ -38,7 +39,10 @@ type errorResponse struct {
 
 func newErrorHandler() echo.HTTPErrorHandler {
 	return func(c *echo.Context, err error) {
-		if resp, _ := echo.UnwrapResponse(c.Response()); resp != nil && resp.Committed {
+		if resp, unwrappedErr := echo.UnwrapResponse(
+			c.Response(),
+		); unwrappedErr == nil && resp != nil &&
+			resp.Committed {
 			return
 		}
 
@@ -46,7 +50,7 @@ func newErrorHandler() echo.HTTPErrorHandler {
 		ctx := req.Context()
 
 		if appErr, ok := errors.AsType[*apperr.AppError](err); ok {
-			handleAppError(c, ctx, req, err, appErr)
+			handleAppError(ctx, c, req, err, appErr)
 			return
 		}
 
@@ -60,7 +64,7 @@ func newErrorHandler() echo.HTTPErrorHandler {
 		}
 
 		if status := echo.StatusCode(err); status != 0 {
-			handleEchoError(c, ctx, req, err, status)
+			handleEchoError(ctx, c, req, err, status)
 			return
 		}
 
@@ -69,13 +73,20 @@ func newErrorHandler() echo.HTTPErrorHandler {
 			"path", req.URL.Path,
 			"err", err,
 		)
-		writeErrorJSON(c, http.StatusInternalServerError, codeInternalError, "Internal Server Error", nil)
+		writeErrorJSON(
+			ctx,
+			c,
+			http.StatusInternalServerError,
+			codeInternalError,
+			"Internal Server Error",
+			nil,
+		)
 	}
 }
 
 func handleAppError(
-	c *echo.Context,
 	ctx context.Context,
+	c *echo.Context,
 	req *http.Request,
 	rootErr error,
 	appErr *apperr.AppError,
@@ -90,7 +101,8 @@ func handleAppError(
 			"details", appErr.Details,
 			"err", rootErr,
 		)
-		writeErrorJSON(c, status, codeInternalError, "Internal Server Error", nil)
+		writeErrorJSON(ctx, c, status, codeInternalError, "Internal Server Error", nil)
+
 		return
 	}
 
@@ -111,12 +123,12 @@ func handleAppError(
 		)
 	}
 
-	writeErrorJSON(c, status, appErr.Code, appErr.Message, appErr.Details)
+	writeErrorJSON(ctx, c, status, appErr.Code, appErr.Message, appErr.Details)
 }
 
 func handleEchoError(
-	c *echo.Context,
 	ctx context.Context,
+	c *echo.Context,
 	req *http.Request,
 	rootErr error,
 	status int,
@@ -128,7 +140,8 @@ func handleEchoError(
 			"status", status,
 			"err", rootErr,
 		)
-		writeErrorJSON(c, status, codeInternalError, http.StatusText(status), nil)
+		writeErrorJSON(ctx, c, status, codeInternalError, http.StatusText(status), nil)
+
 		return
 	}
 
@@ -150,10 +163,11 @@ func handleEchoError(
 		"err", rootErr,
 	)
 
-	writeErrorJSON(c, status, code, msg, nil)
+	writeErrorJSON(ctx, c, status, code, msg, nil)
 }
 
 func writeErrorJSON(
+	ctx context.Context,
 	c *echo.Context,
 	status int,
 	code string,
@@ -162,12 +176,13 @@ func writeErrorJSON(
 ) {
 	if c.Request().Method == http.MethodHead {
 		if err := c.NoContent(status); err != nil {
-			slog.DebugContext(c.Request().Context(), "failed to write error head response", "err", err)
+			slog.DebugContext(ctx, "failed to write error head response", "err", err)
 		}
+
 		return
 	}
 
-	reqID, _ := logger.RequestID(c.Request().Context())
+	reqID, _ := logger.RequestID(ctx)
 	payload := errorResponse{
 		Code:      code,
 		Message:   message,
@@ -175,7 +190,7 @@ func writeErrorJSON(
 		RequestID: reqID,
 	}
 	if err := c.JSON(status, payload); err != nil {
-		slog.DebugContext(c.Request().Context(), "failed to write error json response", "err", err)
+		slog.DebugContext(ctx, "failed to write error json response", "err", err)
 	}
 }
 
@@ -195,6 +210,8 @@ func kindToHTTPStatus(k apperr.Kind) int {
 		return http.StatusConflict
 	case apperr.KindTooManyRequests:
 		return http.StatusTooManyRequests
+	case apperr.KindInternal:
+		return http.StatusInternalServerError
 	default:
 		return http.StatusInternalServerError
 	}

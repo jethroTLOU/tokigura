@@ -48,7 +48,7 @@ func (r *LoginRequest) Validate() error {
 
 	if r.Username == "" {
 		errs["username"] = "username is required"
-	} else if len(r.Username) > maxEmailLen {
+	} else if len(r.Username) > maxUsernameLen {
 		errs["username"] = "username is too long"
 	}
 

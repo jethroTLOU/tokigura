@@ -1,127 +1,118 @@
 package config
 
 import (
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/joho/godotenv"
 )
 
-const (
-	defaultPort                 = 6969
-	defaultAccessTokenDuration  = 15
-	defaultRefreshTokenDuration = 30
-	secretBytes                 = 32
-	minJWTSecretLen             = 32
-)
-
-var defaultAllowOrigins = []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+const minJWTSecretLen = 32
 
 type AuthConfig struct {
-	JWTSecret            string `json:"jwtSecret"`
-	SecureCookies        bool   `json:"secureCookies"`
-	AccessTokenDuration  int    `json:"accessTokenDuration"`  // minutes
-	RefreshTokenDuration int    `json:"refreshTokenDuration"` // days
+	JWTSecret       string        `env:"JWT_SECRET,required"`
+	SecureCookies   bool          `env:"SECURE_COOKIES"      envDefault:"false"`
+	AccessTokenTTL  time.Duration `env:"ACCESS_TOKEN_TTL"    envDefault:"15m"`
+	RefreshTokenTTL time.Duration `env:"REFRESH_TOKEN_TTL"   envDefault:"720h"`
 }
 
-func (a AuthConfig) AccessTokenTTL() time.Duration {
-	return time.Duration(a.AccessTokenDuration) * time.Minute
-}
-
-func (a AuthConfig) RefreshTokenTTL() time.Duration {
-	return time.Duration(a.RefreshTokenDuration) * 24 * time.Hour
+type SessionConfig struct {
+	CleanupInterval time.Duration `env:"SESSION_CLEANUP_INTERVAL" envDefault:"24h"`
 }
 
 type ServerConfig struct {
-	Port           int      `json:"port"`
-	AllowOrigins   []string `json:"allowOrigins"`
-	TrustedProxies []string `json:"trustedProxies"`
+	Host           string   `env:"SERVER_HOST"`
+	Port           int      `env:"SERVER_PORT"     envDefault:"6969"`
+	AllowOrigins   []string `env:"ALLOW_ORIGINS"   envDefault:"http://localhost:5173,http://127.0.0.1:5173"`
+	TrustedProxies []string `env:"TRUSTED_PROXIES"`
 }
 
 func (s ServerConfig) Addr() string {
-	return fmt.Sprintf(":%d", s.Port)
+	return net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 }
 
 type Config struct {
-	Auth     AuthConfig   `json:"auth"`
-	Server   ServerConfig `json:"server"`
-	Database string       `json:"database"` // empty resolves to default SQLite DSN in app dir
-	Debug    bool         `json:"debug"`
-	LogsDir  string       `json:"logsDir"` // empty resolves to default logs dir in app dir
+	Auth     AuthConfig
+	Session  SessionConfig
+	Server   ServerConfig
+	Database string `env:"DATABASE_URL,required"`
+	Debug    bool   `env:"DEBUG"                 envDefault:"false"`
+	LogsDir  string `env:"LOGS_DIR"`
 }
 
 func Load() (*Config, error) {
-	configRoot, err := os.UserConfigDir()
-	if err != nil {
-		return nil, fmt.Errorf("resolve user config dir: %w", err)
-	}
-
-	appDir := filepath.Join(configRoot, AppName())
-	if err := os.MkdirAll(appDir, 0o750); err != nil {
-		return nil, fmt.Errorf("create app dir: %w", err)
-	}
-
-	cfg := defaultConfig()
-	configPath := filepath.Join(appDir, "config.json")
-	if err := loadOrCreateConfig(configPath, cfg); err != nil {
+	if err := loadDotEnv(); err != nil {
 		return nil, err
 	}
 
-	if strings.TrimSpace(cfg.Database) == "" {
-		cfg.Database = defaultDSN(filepath.Join(appDir, "database.db"))
-	}
-	if strings.TrimSpace(cfg.LogsDir) == "" {
-		cfg.LogsDir = filepath.Join(appDir, "logs")
+	cfg, err := env.ParseAs[Config]()
+	if err != nil {
+		return nil, fmt.Errorf("parse env config: %w", err)
 	}
 
-	if err := os.MkdirAll(cfg.LogsDir, 0o750); err != nil {
-		return nil, fmt.Errorf("create logs dir: %w", err)
+	cfg.Database = strings.TrimSpace(cfg.Database)
+	cfg.LogsDir = strings.TrimSpace(cfg.LogsDir)
+	cfg.Server.Host = strings.TrimSpace(cfg.Server.Host)
+	cfg.Server.AllowOrigins = trimNonEmpty(cfg.Server.AllowOrigins)
+	cfg.Server.TrustedProxies = trimNonEmpty(cfg.Server.TrustedProxies)
+
+	if cfg.LogsDir != "" {
+		if err := os.MkdirAll(cfg.LogsDir, 0o750); err != nil {
+			return nil, fmt.Errorf("create logs dir: %w", err)
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
-	return cfg, nil
+	return &cfg, nil
 }
 
 func (c *Config) Validate() error {
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
-		return fmt.Errorf("server.port must be between 1 and 65535, got %d", c.Server.Port)
+		return fmt.Errorf("SERVER_PORT must be between 1 and 65535, got %d", c.Server.Port)
 	}
+
 	if len(c.Auth.JWTSecret) < minJWTSecretLen {
-		return fmt.Errorf("auth.jwtSecret must be at least %d characters", minJWTSecretLen)
+		return fmt.Errorf("JWT_SECRET must be at least %d characters", minJWTSecretLen)
 	}
-	if c.Auth.AccessTokenDuration <= 0 {
-		return fmt.Errorf(
-			"auth.accessTokenDuration must be positive, got %d",
-			c.Auth.AccessTokenDuration,
-		)
+
+	if c.Auth.AccessTokenTTL <= 0 {
+		return fmt.Errorf("ACCESS_TOKEN_TTL must be positive, got %s", c.Auth.AccessTokenTTL)
 	}
-	if c.Auth.RefreshTokenDuration <= 0 {
+
+	if c.Auth.RefreshTokenTTL <= 0 {
+		return fmt.Errorf("REFRESH_TOKEN_TTL must be positive, got %s", c.Auth.RefreshTokenTTL)
+	}
+
+	if c.Session.CleanupInterval <= 0 {
 		return fmt.Errorf(
-			"auth.refreshTokenDuration must be positive, got %d",
-			c.Auth.RefreshTokenDuration,
+			"SESSION_CLEANUP_INTERVAL must be positive, got %s",
+			c.Session.CleanupInterval,
 		)
 	}
 
-	if strings.TrimSpace(c.Database) == "" {
-		return errors.New("database must not be empty")
+	dsn := strings.TrimSpace(c.Database)
+	if dsn == "" {
+		return errors.New("DATABASE_URL must not be empty")
 	}
-
-	if strings.TrimSpace(c.LogsDir) == "" {
-		return errors.New("logsDir must not be empty")
+	if !strings.HasPrefix(dsn, "postgres://") && !strings.HasPrefix(dsn, "postgresql://") {
+		return errors.New(
+			"DATABASE_URL must be a PostgreSQL DSN starting with postgres:// or postgresql://",
+		)
 	}
 
 	for _, raw := range c.Server.TrustedProxies {
 		if _, err := ParseProxyPrefix(raw); err != nil {
-			return fmt.Errorf("server.trustedProxies %q: %w", raw, err)
+			return fmt.Errorf("TRUSTED_PROXIES %q: %w", raw, err)
 		}
 	}
 
@@ -131,70 +122,20 @@ func (c *Config) Validate() error {
 func ParseProxyPrefix(raw string) (netip.Prefix, error) {
 	s := strings.TrimSpace(raw)
 	if strings.Contains(s, "/") {
-		return netip.ParsePrefix(s)
+		prefix, err := netip.ParsePrefix(s)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("parse proxy prefix: %w", err)
+		}
+
+		return prefix, nil
 	}
 
 	addr, err := netip.ParseAddr(s)
 	if err != nil {
-		return netip.Prefix{}, err
+		return netip.Prefix{}, fmt.Errorf("parse proxy address: %w", err)
 	}
 
 	return netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen()), nil
-}
-
-func defaultConfig() *Config {
-	return &Config{
-		Debug: false,
-		Server: ServerConfig{
-			Port:           defaultPort,
-			AllowOrigins:   append([]string(nil), defaultAllowOrigins...),
-			TrustedProxies: []string{},
-		},
-		Auth: AuthConfig{
-			JWTSecret:            generateSecret(),
-			SecureCookies:        false,
-			AccessTokenDuration:  defaultAccessTokenDuration,
-			RefreshTokenDuration: defaultRefreshTokenDuration,
-		},
-	}
-}
-
-func loadOrCreateConfig(configPath string, cfg *Config) error {
-	data, err := os.ReadFile(configPath) //nolint:gosec // path built from config dir
-	if err == nil {
-		if err = json.Unmarshal(data, cfg); err != nil {
-			return fmt.Errorf("parse config file %s: %w", configPath, err)
-		}
-
-		return nil
-	}
-
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read config file %s: %w", configPath, err)
-	}
-
-	raw, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal default config: %w", err)
-	}
-	raw = append(raw, '\n')
-
-	if err := os.WriteFile(
-		configPath,
-		raw,
-		0o600,
-	); err != nil { //nolint:gosec // path built from config dir
-		return fmt.Errorf("write config file %s: %w", configPath, err)
-	}
-
-	return nil
-}
-
-func defaultDSN(dbPath string) string {
-	return fmt.Sprintf(
-		"file:%s?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_synchronous=NORMAL&_txlock=immediate&_dqs=false",
-		filepath.ToSlash(dbPath),
-	)
 }
 
 func AppName() string {
@@ -209,8 +150,36 @@ func IsDevMode() bool {
 	return os.Getenv("GO_DEV") != ""
 }
 
-func generateSecret() string {
-	b := make([]byte, secretBytes)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+func loadDotEnv() error {
+	files := []string{".env"}
+	if IsDevMode() {
+		files = []string{".env.dev", ".env"}
+	}
+
+	for _, file := range files {
+		if _, err := os.Stat(file); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+
+			return fmt.Errorf("stat %s: %w", file, err)
+		}
+
+		if err := godotenv.Load(file); err != nil {
+			return fmt.Errorf("load %s: %w", file, err)
+		}
+	}
+
+	return nil
+}
+
+func trimNonEmpty(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+
+	return out
 }

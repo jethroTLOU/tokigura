@@ -1,19 +1,17 @@
 package auth
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"time"
-	"uuid"
 
-	"github.com/jethroTLOU/tokigura/internal/core/apperr"
-	"github.com/jethroTLOU/tokigura/internal/identity/user"
-	"github.com/jethroTLOU/tokigura/internal/server/middleware"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/fx"
+
+	"github.com/jethroTLOU/tokigura/internal/core/apperr"
+	"github.com/jethroTLOU/tokigura/internal/server/middleware"
 )
 
 const (
@@ -28,17 +26,8 @@ type Config struct {
 	SecureCookies bool
 }
 
-type service interface {
-	Register(ctx context.Context, dto RegisterRequest) error
-	Login(ctx context.Context, dto LoginDTO) (*TokenPair, error)
-	Me(ctx context.Context, id uuid.UUID) (*user.User, error)
-	Refresh(ctx context.Context, refreshToken string, ip netip.Addr) (*TokenPair, error)
-	Logout(ctx context.Context, refreshToken string) error
-	LogoutAll(ctx context.Context, userID uuid.UUID) error
-}
-
 type Handler struct {
-	service       service
+	service       *Service
 	secureCookies bool
 	authMW        *middleware.AuthMiddleware
 	csrfMW        *middleware.CSRFMiddleware
@@ -46,7 +35,7 @@ type Handler struct {
 
 type HandlerParams struct {
 	fx.In
-	Service service
+	Service *Service
 	Config  Config
 	AuthMW  *middleware.AuthMiddleware
 	CSRFMW  *middleware.CSRFMiddleware
@@ -81,6 +70,7 @@ func (h *Handler) register(c *echo.Context) error {
 	if err := echo.BindBody(c, &req); err != nil {
 		return err
 	}
+
 	if err := c.Validate(&req); err != nil {
 		return err
 	}
@@ -99,6 +89,7 @@ func (h *Handler) login(c *echo.Context) error {
 	if err := echo.BindBody(c, &req); err != nil {
 		return err
 	}
+
 	if err := c.Validate(&req); err != nil {
 		return err
 	}
@@ -114,6 +105,7 @@ func (h *Handler) login(c *echo.Context) error {
 	}
 
 	h.setRefreshCookie(c, tokens.RefreshToken, tokens.RefreshExpiresAt)
+
 	return c.JSON(http.StatusOK, TokenResponse{
 		AccessToken: tokens.AccessToken,
 	})
@@ -150,6 +142,7 @@ func (h *Handler) refresh(c *echo.Context) error {
 		if apperr.IsKind(err, apperr.KindUnauthorized) {
 			h.clearRefreshCookie(c)
 		}
+
 		return err
 	}
 
@@ -168,6 +161,7 @@ func (h *Handler) logout(c *echo.Context) error {
 	}
 
 	h.clearRefreshCookie(c)
+
 	return c.JSON(http.StatusOK, MessageResponse{
 		Message: "Successfully logged out",
 	})
@@ -184,6 +178,7 @@ func (h *Handler) logoutAll(c *echo.Context) error {
 	}
 
 	h.clearRefreshCookie(c)
+
 	return c.JSON(http.StatusOK, MessageResponse{
 		Message: "Successfully logged out from all sessions",
 	})
@@ -219,5 +214,6 @@ func clientIP(c *echo.Context) netip.Addr {
 	if err != nil {
 		return netip.IPv4Unspecified()
 	}
+
 	return addr.Unmap()
 }

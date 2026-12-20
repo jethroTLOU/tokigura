@@ -3,15 +3,17 @@ package middleware
 import (
 	"time"
 
-	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 	"github.com/labstack/echo/v5"
 	echoMiddleware "github.com/labstack/echo/v5/middleware"
+
+	"github.com/jethroTLOU/tokigura/internal/core/apperr"
 )
 
 func RateLimit(maxRequests int, window time.Duration) echo.MiddlewareFunc {
 	if maxRequests <= 0 {
 		maxRequests = 1
 	}
+
 	if window <= 0 {
 		window = time.Minute
 	}

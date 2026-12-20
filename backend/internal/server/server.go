@@ -10,11 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jethroTLOU/tokigura/internal/core/config"
-	"github.com/jethroTLOU/tokigura/internal/core/logger"
 	"github.com/labstack/echo/v5"
 	echoMiddleware "github.com/labstack/echo/v5/middleware"
 	"go.uber.org/fx"
+
+	"github.com/jethroTLOU/tokigura/internal/core/config"
+	"github.com/jethroTLOU/tokigura/internal/core/logger"
 )
 
 const (
@@ -144,6 +145,7 @@ func New(p Params) (*echo.Echo, *echo.Group, error) {
 				return echo.ErrServiceUnavailable.Wrap(pingErr)
 			}
 		}
+
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
@@ -171,15 +173,16 @@ func New(p Params) (*echo.Echo, *echo.Group, error) {
 						return nil
 					},
 				}
+
 				if startErr := sc.Start(srvCtx, e); startErr != nil {
-					slog.Error("HTTP server stopped with error", "err", startErr)
+					slog.ErrorContext(srvCtx, "HTTP server stopped with error", "err", startErr)
 				}
 			}()
 
 			return nil
 		},
 		OnStop: func(stopCtx context.Context) error {
-			slog.Info("Stopping HTTP server...")
+			slog.InfoContext(stopCtx, "Stopping HTTP server...")
 			cancel()
 
 			select {

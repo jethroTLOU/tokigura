@@ -1,8 +1,21 @@
 MAIN_PATH = cmd/app/main.go
 BIN_NAME = bin/tokigura
 GOOSE_ENV ?= .env.dev
+MIGRATIONS_DIR = internal/core/database/migrations
 
-.PHONY: run build test lint \
+define run_goose
+	@db_url="$$DATABASE_URL"; \
+	if [ -z "$$db_url" ] && [ -f "$(GOOSE_ENV)" ]; then \
+		db_url="$$(sed -n 's/^DATABASE_URL=//p' "$(GOOSE_ENV)" | head -n 1)"; \
+	fi; \
+	if [ -z "$$db_url" ]; then \
+		echo "DATABASE_URL is not set (checked environment and $(GOOSE_ENV))"; \
+		exit 1; \
+	fi; \
+	goose -dir $(MIGRATIONS_DIR) postgres "$$db_url" $(1)
+endef
+
+.PHONY: run build test lint fmt \
         mg-create mg-up mg-down mg-status \
         dev-clean
 
@@ -19,21 +32,24 @@ test:
 lint:
 	golangci-lint run
 
+fmt:
+	golangci-lint fmt
+
 mg-create:
 	@if [ -z "$(name)" ]; then \
 		echo "Specify migration name. Example: make mg-create name=init"; \
 		exit 1; \
 	fi
-	goose -env=$(GOOSE_ENV) create $(name) sql
+	goose -dir $(MIGRATIONS_DIR) create $(name) sql
 
 mg-up:
-	goose -env=$(GOOSE_ENV) up
+	$(call run_goose,up)
 
 mg-down:
-	goose -env=$(GOOSE_ENV) down
+	$(call run_goose,down)
 
 mg-status:
-	goose -env=$(GOOSE_ENV) status
+	$(call run_goose,status)
 
 dev-clean:
 	rm -rf bin

@@ -9,10 +9,13 @@ import (
 	"time"
 	"uuid"
 
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/jethroTLOU/tokigura/internal/core/database"
 	"github.com/jethroTLOU/tokigura/internal/core/domain"
+	"github.com/jethroTLOU/tokigura/internal/core/jwt"
 	"github.com/jethroTLOU/tokigura/internal/identity/session"
 	"github.com/jethroTLOU/tokigura/internal/identity/user"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const bcryptCost = 12
@@ -23,45 +26,28 @@ var dummyPasswordHash = func() []byte {
 	if err != nil {
 		panic(fmt.Errorf("init dummy bcrypt hash: %w", err))
 	}
+
 	return h
 }()
 
-type userService interface {
-	Create(ctx context.Context, u *user.User) error
-	FindByUsername(ctx context.Context, username string) (*user.User, error)
-	FindByID(ctx context.Context, id uuid.UUID) (*user.User, error)
-}
-
-type sessionService interface {
-	Create(ctx context.Context, params session.CreateParams) (*session.IssuedToken, error)
-	GetByToken(ctx context.Context, refreshToken string) (*session.Session, error)
-	Rotate(ctx context.Context, params session.RotateParams) (*session.IssuedToken, error)
-	DeleteByToken(ctx context.Context, refreshToken string) error
-	DeleteByID(ctx context.Context, id uuid.UUID) error
-	DeleteAllByUserID(ctx context.Context, userID uuid.UUID) error
-}
-
-type jwtService interface {
-	GenerateAccessToken(userID uuid.UUID, role domain.Role) (string, error)
-}
-
-type txRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
 type Service struct {
-	users    userService
-	sessions sessionService
-	jwt      jwtService
-	tx       txRunner
+	users    *user.Service
+	sessions *session.Service
+	jwt      *jwt.Service
+	db       *database.DB
 }
 
-func NewService(users userService, sessions sessionService, jwt jwtService, tx txRunner) *Service {
+func NewService(
+	users *user.Service,
+	sessions *session.Service,
+	jwtSvc *jwt.Service,
+	db *database.DB,
+) *Service {
 	return &Service{
 		users:    users,
 		sessions: sessions,
-		jwt:      jwt,
-		tx:       tx,
+		jwt:      jwtSvc,
+		db:       db,
 	}
 }
 
@@ -83,6 +69,7 @@ func (s *Service) Register(ctx context.Context, dto RegisterRequest) error {
 		if errors.Is(err, user.ErrAlreadyExists) {
 			return err
 		}
+
 		return fmt.Errorf("create user %s: %w", newUser.ID, err)
 	}
 
@@ -93,13 +80,19 @@ func (s *Service) Login(ctx context.Context, dto LoginDTO) (*TokenPair, error) {
 	u, err := s.users.FindByUsername(ctx, dto.Username)
 	if err != nil {
 		if errors.Is(err, user.ErrNotFound) {
+			//nolint:errcheck // timing-attack guard intentionally discards result
 			_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(dto.Password))
+
 			return nil, ErrInvalidCredentials
 		}
+
 		return nil, fmt.Errorf("find user: %w", err)
 	}
 
-	if cmpErr := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(dto.Password)); cmpErr != nil {
+	if cmpErr := bcrypt.CompareHashAndPassword(
+		[]byte(u.Password),
+		[]byte(dto.Password),
+	); cmpErr != nil {
 		return nil, ErrInvalidCredentials
 	}
 
@@ -125,7 +118,16 @@ func (s *Service) Login(ctx context.Context, dto LoginDTO) (*TokenPair, error) {
 }
 
 func (s *Service) Me(ctx context.Context, userID uuid.UUID) (*user.User, error) {
-	return s.users.FindByID(ctx, userID)
+	u, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			return nil, ErrUserNotFound.Wrap(err)
+		}
+
+		return nil, fmt.Errorf("find user %s: %w", userID, err)
+	}
+
+	return u, nil
 }
 
 func (s *Service) Refresh(
@@ -133,72 +135,105 @@ func (s *Service) Refresh(
 	refreshToken string,
 	ip netip.Addr,
 ) (*TokenPair, error) {
-	var pair *TokenPair
+	var (
+		pair           *TokenPair
+		staleSessionID uuid.UUID
+	)
 
-	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		sess, err := s.sessions.GetByToken(txCtx, refreshToken)
-		if err != nil {
-			if errors.Is(err, session.ErrNotFound) {
-				return ErrInvalidSession.Wrap(err)
-			}
-			return fmt.Errorf("get session: %w", err)
-		}
+	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
+		var txErr error
+		pair, staleSessionID, txErr = s.refreshSessionTx(txCtx, refreshToken, ip)
 
-		if sess.ExpiresAt.Before(time.Now().UTC()) {
-			if delErr := s.sessions.DeleteByID(txCtx, sess.ID); delErr != nil {
-				slog.WarnContext(txCtx, "failed to delete expired session",
-					"session_id", sess.ID,
-					"user_id", sess.UserID,
-					"err", delErr,
-				)
-			}
-			return ErrSessionExpired
-		}
-
-		u, err := s.users.FindByID(txCtx, sess.UserID)
-		if err != nil {
-			if errors.Is(err, user.ErrNotFound) {
-				_ = s.sessions.DeleteByID(txCtx, sess.ID)
-				return ErrUserNotFound.Wrap(err)
-			}
-			return fmt.Errorf("find user %s: %w", sess.UserID, err)
-		}
-
-		accessToken, err := s.jwt.GenerateAccessToken(u.ID, u.Role)
-		if err != nil {
-			return fmt.Errorf("generate access token for user %s: %w", u.ID, err)
-		}
-
-		issued, err := s.sessions.Rotate(txCtx, session.RotateParams{
-			SessionID: sess.ID,
-			OldHash:   sess.TokenHash,
-			IP:        ip,
-		})
-		if err != nil {
-			if errors.Is(err, session.ErrNotFound) {
-				return ErrInvalidSession.Wrap(err)
-			}
-			return fmt.Errorf("rotate session %s: %w", sess.ID, err)
-		}
-
-		pair = &TokenPair{
-			AccessToken:      accessToken,
-			RefreshToken:     issued.Token,
-			RefreshExpiresAt: issued.ExpiresAt,
-		}
-		return nil
+		return txErr
 	})
+
+	if staleSessionID != uuid.Nil() {
+		if delErr := s.sessions.DeleteByID(ctx, staleSessionID); delErr != nil {
+			slog.WarnContext(ctx, "failed to delete stale session",
+				"session_id", staleSessionID,
+				"err", delErr,
+			)
+		}
+	}
+
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("refresh session: %w", err)
 	}
 
 	return pair, nil
+}
+
+func (s *Service) refreshSessionTx(
+	txCtx context.Context,
+	refreshToken string,
+	ip netip.Addr,
+) (*TokenPair, uuid.UUID, error) {
+	sess, err := s.sessions.GetByTokenForUpdate(txCtx, refreshToken)
+	if err != nil {
+		if errors.Is(err, session.ErrNotFound) {
+			return nil, uuid.Nil(), ErrInvalidSession.Wrap(err)
+		}
+
+		return nil, uuid.Nil(), fmt.Errorf("get session: %w", err)
+	}
+
+	if sess.ExpiresAt.Before(time.Now().UTC()) {
+		return nil, sess.ID, ErrSessionExpired
+	}
+
+	u, err := s.users.FindByID(txCtx, sess.UserID)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			return nil, sess.ID, ErrUserNotFound.Wrap(err)
+		}
+
+		return nil, uuid.Nil(), fmt.Errorf("find user %s: %w", sess.UserID, err)
+	}
+
+	pair, err := s.issueRotatedPair(txCtx, u, sess, ip)
+	if err != nil {
+		return nil, uuid.Nil(), err
+	}
+
+	return pair, uuid.Nil(), nil
+}
+
+func (s *Service) issueRotatedPair(
+	ctx context.Context,
+	u *user.User,
+	sess *session.Session,
+	ip netip.Addr,
+) (*TokenPair, error) {
+	accessToken, err := s.jwt.GenerateAccessToken(u.ID, u.Role)
+	if err != nil {
+		return nil, fmt.Errorf("generate access token for user %s: %w", u.ID, err)
+	}
+
+	issued, err := s.sessions.Rotate(ctx, session.RotateParams{
+		SessionID: sess.ID,
+		OldHash:   sess.TokenHash,
+		IP:        ip,
+	})
+	if err != nil {
+		if errors.Is(err, session.ErrNotFound) {
+			return nil, ErrInvalidSession.Wrap(err)
+		}
+
+		return nil, fmt.Errorf("rotate session %s: %w", sess.ID, err)
+	}
+
+	return &TokenPair{
+		AccessToken:      accessToken,
+		RefreshToken:     issued.Token,
+		RefreshExpiresAt: issued.ExpiresAt,
+	}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	if err := s.sessions.DeleteByToken(ctx, refreshToken); err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
+
 	return nil
 }
 
@@ -206,5 +241,6 @@ func (s *Service) LogoutAll(ctx context.Context, userID uuid.UUID) error {
 	if err := s.sessions.DeleteAllByUserID(ctx, userID); err != nil {
 		return fmt.Errorf("delete user sessions: %w", err)
 	}
+
 	return nil
 }

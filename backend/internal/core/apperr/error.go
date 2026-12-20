@@ -39,7 +39,7 @@ func (e *AppError) Unwrap() error {
 }
 
 func (e *AppError) Is(target error) bool {
-	t, ok := target.(*AppError) //nolint:errorlint // Is checks exact target type per errors.Is contract
+	t, ok := target.(*AppError)
 	return ok && e.Code != "" && e.Code == t.Code
 }
 

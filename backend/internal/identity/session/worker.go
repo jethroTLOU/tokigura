@@ -16,33 +16,34 @@ func startCleanupWorker(lc fx.Lifecycle, s *Service, cfg Config) {
 		interval = defaultCleanupInterval
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	workerCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
 	lc.Append(fx.Hook{
-		OnStart: func(_ context.Context) error {
-			slog.Info("Starting session cleanup worker...", "interval", interval)
+		OnStart: func(ctx context.Context) error {
+			slog.InfoContext(ctx, "Starting session cleanup worker...", "interval", interval)
 			go func() {
 				defer close(done)
 
 				ticker := time.NewTicker(interval)
 				defer ticker.Stop()
 
-				deleteExpired(ctx, s)
+				deleteExpired(workerCtx, s)
 
 				for {
 					select {
 					case <-ticker.C:
-						deleteExpired(ctx, s)
-					case <-ctx.Done():
+						deleteExpired(workerCtx, s)
+					case <-workerCtx.Done():
 						return
 					}
 				}
 			}()
+
 			return nil
 		},
 		OnStop: func(stopCtx context.Context) error {
-			slog.Info("Stopping session cleanup worker...")
+			slog.InfoContext(stopCtx, "Stopping session cleanup worker...")
 			cancel()
 
 			select {
@@ -63,5 +64,6 @@ func deleteExpired(parent context.Context, s *Service) {
 		slog.ErrorContext(ctx, "failed to clean up expired sessions", "err", err)
 		return
 	}
+
 	slog.DebugContext(ctx, "cleaned up expired sessions")
 }

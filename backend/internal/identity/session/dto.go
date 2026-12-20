@@ -18,7 +18,7 @@ type RotateParams struct {
 	IP        netip.Addr
 }
 
-type UpdateRotatedParams struct {
+type updateRotatedParams struct {
 	ID        uuid.UUID
 	OldHash   string
 	NewHash   string

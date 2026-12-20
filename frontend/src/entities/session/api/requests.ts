@@ -4,18 +4,14 @@ import { type Session, SessionSchema } from '../model/schema';
 import type { LoginDTO, RegisterDTO } from './types';
 
 export async function fetchMe(): Promise<Session> {
-  const response = await api.get('/auth/me');
-  return SessionSchema.parse(response.data);
-}
-
-export async function logout() {
-  await api.post('/auth/logout');
+  const data = await api.get('auth/me').json();
+  return SessionSchema.parse(data);
 }
 
 export async function login(dto: LoginDTO) {
-  await api.post('/auth/login', dto);
+  await api.post('auth/login', { json: dto });
 }
 
 export async function register(dto: RegisterDTO) {
-  await api.post('/auth/register', dto);
+  await api.post('auth/register', { json: dto });
 }

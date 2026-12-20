@@ -7,12 +7,38 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  base: '/',
+  define: {
+    __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+  },
   plugins: [
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      routesDirectory: './src/app/routes',
+      generatedRouteTree: './src/app/routeTree.gen.ts',
+    }),
     react({ compiler: true }),
     tailwindcss(),
-    visualizer({ open: false, filename: 'bundle-stats.html', gzipSize: true, brotliSize: true }),
+    ...(process.env.ANALYZE === 'true'
+      ? [
+          visualizer({
+            open: false,
+            filename: 'bundle-stats.html',
+            gzipSize: true,
+            brotliSize: true,
+          }),
+        ]
+      : []),
   ],
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:6969',
+        changeOrigin: true,
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
@@ -40,7 +66,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-core-utils',
-              test: /node_modules[\\/](zod|i18next|react-i18next|axios)[\\/]/,
+              test: /node_modules[\\/](zod|i18next|react-i18next|ky)[\\/]/,
               priority: 15,
             },
             {

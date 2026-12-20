@@ -1,0 +1,21 @@
+pre-commit:
+  parallel: true
+  commands:
+    frontend-biome:
+      root: "frontend/"
+      glob: "*.{js,jsx,ts,tsx,json,css}"
+      run: npx biome check --no-errors-on-unmatched {staged_files}
+    backend-lint:
+      root: "backend/"
+      glob: "*.go"
+      run: golangci-lint run --new-from-rev=HEAD
+
+pre-push:
+  parallel: true
+  commands:
+    frontend-verify:
+      root: "frontend/"
+      run: npm run verify
+    backend-test:
+      root: "backend/"
+      run: go test -race ./...

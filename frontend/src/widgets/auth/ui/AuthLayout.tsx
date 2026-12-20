@@ -1,9 +1,9 @@
 import { Link, Outlet, useChildMatches } from '@tanstack/react-router';
 
-import { loginImage } from '@/features/auth/login';
-import { registerImage } from '@/features/auth/register';
-
 import { APP_NAME } from '@/shared/config';
+
+import loginImage from './login.svg';
+import registerImage from './register.svg';
 
 export function AuthLayout() {
   const isLogin = useChildMatches({

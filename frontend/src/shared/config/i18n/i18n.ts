@@ -6,6 +6,20 @@ import { z } from 'zod';
 
 import { supportedLanguages } from './constants';
 
+function syncZodLocale(lng?: string) {
+  const base = (lng ?? i18n.resolvedLanguage ?? 'en').split('-')[0];
+  if (base === 'ru' && z.locales.ru) {
+    z.config(z.locales.ru());
+  } else if (base === 'uk' && z.locales.uk) {
+    z.config(z.locales.uk());
+  } else if (z.locales.en) {
+    z.config(z.locales.en());
+  }
+}
+
+i18n.on('initialized', () => syncZodLocale(i18n.resolvedLanguage));
+i18n.on('languageChanged', syncZodLocale);
+
 i18n
   .use(Backend)
   .use(LanguageDetector)
@@ -24,21 +38,16 @@ i18n
       escapeValue: false,
     },
     backend: {
-      loadPath: '/locales/{{lng}}/{{ns}}.json',
+      loadPath: import.meta.env.DEV
+        ? '/locales/{{lng}}/{{ns}}.json'
+        : `/locales/{{lng}}/{{ns}}.json?v=${__BUILD_ID__}`,
     },
   });
 
-i18n.on('languageChanged', (lng) => {
-  if (lng === 'ru' && z.locales.ru) {
-    z.config(z.locales.ru());
-  } else if (lng === 'en' && z.locales.en) {
-    z.config(z.locales.en());
-  } else if (lng === 'ua' && z.locales.ua) {
-    z.config(z.locales.ua());
-  }
-});
+syncZodLocale();
 
 export async function loadNamespace(ns: string | string[]) {
   await i18n.loadNamespaces(ns);
 }
+
 export { i18n };

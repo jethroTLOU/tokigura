@@ -1,0 +1,17 @@
+{
+  "error": {
+    "description": "Something went wrong while loading this page.",
+    "retry": "Try again",
+    "title": "Unexpected error"
+  },
+  "home": {
+    "title": "Home",
+    "welcome": "Welcome back, {{username}}"
+  },
+  "loading": "Loading...",
+  "notFound": {
+    "backHome": "Back to home",
+    "description": "The page you are looking for does not exist.",
+    "title": "Page not found"
+  }
+}

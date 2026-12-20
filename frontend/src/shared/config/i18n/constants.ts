@@ -1,8 +1,8 @@
 import en from './assets/en.svg?url';
 import ru from './assets/ru.svg?url';
-import ua from './assets/ua.svg?url';
+import uk from './assets/uk.svg?url';
 
-type AppLanguage = 'en' | 'ru' | 'ua';
+type AppLanguage = 'en' | 'ru' | 'uk';
 
 type LanguageConfig = {
   key: AppLanguage;
@@ -22,8 +22,8 @@ export const supportedLanguages = [
     flagUrl: ru,
   },
   {
-    key: 'ua',
-    name: 'Україньска',
-    flagUrl: ua,
+    key: 'uk',
+    name: 'Українська',
+    flagUrl: uk,
   },
 ] as const satisfies LanguageConfig[];

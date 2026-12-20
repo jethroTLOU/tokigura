@@ -39,23 +39,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Linting
-        run: npm run lint
+      - name: Biome Check (lint & format)
+        run: npx biome check .
 
-      - name: Prettier Check
-        run: npx prettier --check .
-
-      - name: Build Check
-        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
 
       - name: Check FSD Architecture
         run: npm run fsd
 
-      - name: i18next
-        run: npm run lang -- extract --ci && npm run lang -- lint
+      - name: Check Dead Code
+        run: npm run knip
 
-      # - name: Check Dead Code
-      #   run: npm run knip
+      - name: Check i18n
+        run: npm run i18n:check
+
+      - name: Run Tests
+        run: npm run test
+
+      - name: Build Check
+        run: npm run build
 
       - name: Security Audit
         run: npm audit --audit-level=high --omit=dev

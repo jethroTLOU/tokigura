@@ -1,5 +1,6 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "root": true,
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -11,7 +12,7 @@
       "src/**",
       "*.json",
       "*.ts",
-      "!src/routeTree.gen.ts",
+      "!src/app/routeTree.gen.ts",
       "!src/shared/config/i18n/types"
     ]
   },
@@ -56,8 +57,6 @@
               ":BLANK_LINE:",
               "@/pages/**",
               ":BLANK_LINE:",
-              "@/routes/**",
-              ":BLANK_LINE:",
               "@/widgets/**",
               ":BLANK_LINE:",
               "@/features/**",
@@ -79,6 +78,14 @@
   },
   "linter": {
     "enabled": true,
+    "domains": {
+      "react": "recommended",
+      "project": "recommended",
+      "types": "recommended",
+      "tailwind": "recommended",
+      "tanstackQuery": "recommended",
+      "test": "recommended"
+    },
     "rules": {
       "preset": "recommended",
       "correctness": {

@@ -1,18 +1,23 @@
-import { createFileRoute, isRedirect, redirect } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { z } from 'zod';
 
 import { AuthLayout } from '@/widgets/auth';
 
 import { sessionQueries } from '@/entities/session';
 
 import { loadNamespace } from '@/shared/config';
+import { sanitizeRedirect } from '@/shared/lib/url';
+
+const authSearchSchema = z.object({
+  redirect: z.string().optional().catch(undefined),
+});
 
 export const Route = createFileRoute('/_auth')({
-  beforeLoad: async ({ context }) => {
-    try {
-      await context.queryClient.query(sessionQueries.me());
-      throw redirect({ to: '/', replace: true });
-    } catch (error) {
-      if (isRedirect(error)) throw error;
+  validateSearch: authSearchSchema,
+  beforeLoad: async ({ context, search }) => {
+    const session = await context.queryClient.query(sessionQueries.me());
+    if (session) {
+      throw redirect({ to: sanitizeRedirect(search.redirect), replace: true });
     }
   },
   loader: async () => {

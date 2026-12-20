@@ -4,15 +4,12 @@ import { sessionQueries } from '@/entities/session';
 
 export const Route = createFileRoute('/_authenticated')({
   beforeLoad: async ({ context, location }) => {
-    try {
-      await context.queryClient.query({
-        ...sessionQueries.me(),
-        staleTime: 'static',
-      });
-    } catch {
+    const session = await context.queryClient.query(sessionQueries.me());
+    if (!session) {
       throw redirect({
         to: '/login',
-        search: { redirect: location.href },
+        search: location.href && location.href !== '/' ? { redirect: location.href } : {},
+        replace: true,
       });
     }
   },

@@ -1,9 +1,12 @@
 import { RouterProvider } from '@tanstack/react-router';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { I18nextProvider } from 'react-i18next';
 
 import { router } from '@/app/router';
 
+import { sessionQueries } from '@/entities/session';
+
+import { onAuthEvent, queryClient } from '@/shared/api';
 import { i18n } from '@/shared/config';
 import { Toaster } from '@/shared/ui/sonner';
 
@@ -15,6 +18,20 @@ const Devtools = import.meta.env.DEV
   : null;
 
 export function App() {
+  useEffect(() => {
+    return onAuthEvent((event) => {
+      if (event === 'logout') {
+        queryClient.clear();
+        queryClient.setQueryData(sessionQueries.me().queryKey, null);
+        void router.navigate({ to: '/login', replace: true });
+      } else {
+        void queryClient
+          .invalidateQueries({ queryKey: sessionQueries.all() })
+          .then(() => router.invalidate());
+      }
+    });
+  }, []);
+
   return (
     <I18nextProvider i18n={i18n}>
       <ThemeProvider>

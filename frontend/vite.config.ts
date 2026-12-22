@@ -60,6 +60,11 @@ export default defineConfig({
               priority: 30,
             },
             {
+              name: 'vendor-charts',
+              test: /node_modules[\\/](recharts|d3-.*)[\\/]/,
+              priority: 25,
+            },
+            {
               name: 'vendor-ui',
               test: /node_modules[\\/](@radix-ui|radix-ui|lucide-react|sonner|@floating-ui|tailwind-merge|clsx|class-variance-authority)[\\/]/,
               priority: 20,

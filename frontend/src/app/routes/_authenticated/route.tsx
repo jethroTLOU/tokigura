@@ -1,5 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
+import { DashboardShell } from '@/widgets/dashboard-shell';
+
 import { sessionQueries } from '@/entities/session';
 
 export const Route = createFileRoute('/_authenticated')({
@@ -13,4 +15,5 @@ export const Route = createFileRoute('/_authenticated')({
       });
     }
   },
+  component: DashboardShell,
 });

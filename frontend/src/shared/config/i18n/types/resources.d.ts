@@ -89,19 +89,11 @@ export default interface Resources {
       "retry": "Try again",
       "title": "Unexpected error"
     },
-    "home": {
-      "emailLabel": "Email",
-      "roleLabel": "Role",
-      "title": "Home",
-      "welcome": "Welcome back, {{username}}"
-    },
     "loading": "Loading...",
     "logout": {
-      "button": "Sign out",
       "success": "Signed out"
     },
     "logoutAll": {
-      "button": "Sign out everywhere",
       "error": "Failed to sign out from all sessions",
       "success": "Signed out from all sessions"
     },

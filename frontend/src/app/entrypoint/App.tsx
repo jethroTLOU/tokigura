@@ -9,6 +9,7 @@ import { sessionQueries } from '@/entities/session';
 import { onAuthEvent, queryClient } from '@/shared/api';
 import { i18n } from '@/shared/config';
 import { Toaster } from '@/shared/ui/sonner';
+import { TooltipProvider } from '@/shared/ui/tooltip';
 
 import { QueryProvider } from './QueryProvider';
 import { ThemeProvider } from './ThemeProvider';
@@ -35,15 +36,17 @@ export function App() {
   return (
     <I18nextProvider i18n={i18n}>
       <ThemeProvider>
-        <QueryProvider>
-          <RouterProvider router={router} />
-          <Toaster />
-          {Devtools ? (
-            <Suspense fallback={null}>
-              <Devtools />
-            </Suspense>
-          ) : null}
-        </QueryProvider>
+        <TooltipProvider>
+          <QueryProvider>
+            <RouterProvider router={router} />
+            <Toaster />
+            {Devtools ? (
+              <Suspense fallback={null}>
+                <Devtools />
+              </Suspense>
+            ) : null}
+          </QueryProvider>
+        </TooltipProvider>
       </ThemeProvider>
     </I18nextProvider>
   );

@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { LoginPage } from '@/pages/login';
+import { LoginPage } from '@/pages/auth/login';
 
 import { sanitizeRedirect } from '@/shared/lib/url';
 

@@ -1,19 +1,21 @@
 package server
 
 import (
-	"fmt"
-
-	"github.com/jethroTLOU/tokigura/internal/config"
 	"go.uber.org/fx"
+
+	"github.com/jethroTLOU/tokigura/internal/core/jwt"
+	"github.com/jethroTLOU/tokigura/internal/server/middleware"
 )
 
-//nolint:gochecknoglobals // uber fx module
 var Module = fx.Module("server",
 	fx.Provide(
-		func(cfg *config.Config) *Config {
-			return &Config{Port: fmt.Sprintf(":%d", cfg.Port)}
+		New,
+		func(tokens *jwt.Service) *middleware.AuthMiddleware {
+			return middleware.NewAuthMiddleware(tokens)
 		},
-		NewServer,
+		func(cfg Config) (*middleware.CSRFMiddleware, error) {
+			return middleware.NewCSRFMiddleware(cfg.AllowOrigins)
+		},
 	),
 	fx.Invoke(RegisterRoutes),
 )

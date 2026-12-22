@@ -1,0 +1,100 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import {
+  COLOR_SCHEME_QUERY,
+  disableTransitionsTemporarily,
+  getSystemTheme,
+  isTheme,
+  type Theme,
+  ThemeProviderContext,
+} from '@/shared/lib/theme';
+
+type ThemeProviderProps = {
+  children: React.ReactNode;
+  defaultTheme?: Theme;
+  storageKey?: string;
+  disableTransitionOnChange?: boolean;
+};
+
+export function ThemeProvider({
+  children,
+  defaultTheme = 'system',
+  storageKey = 'theme',
+  disableTransitionOnChange = true,
+  ...props
+}: ThemeProviderProps) {
+  const [theme, setThemeState] = useState<Theme>(() => {
+    const storedTheme = localStorage.getItem(storageKey);
+    if (isTheme(storedTheme)) {
+      return storedTheme;
+    }
+    return defaultTheme;
+  });
+
+  const setTheme = useCallback(
+    (nextTheme: Theme) => {
+      localStorage.setItem(storageKey, nextTheme);
+      setThemeState(nextTheme);
+    },
+    [storageKey],
+  );
+
+  const applyTheme = useCallback(
+    (nextTheme: Theme) => {
+      const root = document.documentElement;
+      const resolvedTheme = nextTheme === 'system' ? getSystemTheme() : nextTheme;
+      const restoreTransitions = disableTransitionOnChange ? disableTransitionsTemporarily() : null;
+
+      root.classList.remove('light', 'dark');
+      root.classList.add(resolvedTheme);
+      root.style.colorScheme = resolvedTheme;
+
+      if (restoreTransitions) {
+        restoreTransitions();
+      }
+    },
+    [disableTransitionOnChange],
+  );
+
+  useEffect(() => {
+    applyTheme(theme);
+
+    if (theme !== 'system') return undefined;
+
+    const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY);
+    const handleChange = () => applyTheme('system');
+
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [theme, applyTheme]);
+
+  useEffect(() => {
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return;
+      if (event.key !== storageKey) return;
+
+      if (isTheme(event.newValue)) {
+        setThemeState(event.newValue);
+        return;
+      }
+      setThemeState(defaultTheme);
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [defaultTheme, storageKey]);
+
+  const value = useMemo(
+    () => ({
+      theme,
+      setTheme,
+    }),
+    [theme, setTheme],
+  );
+
+  return (
+    <ThemeProviderContext {...props} value={value}>
+      {children}
+    </ThemeProviderContext>
+  );
+}

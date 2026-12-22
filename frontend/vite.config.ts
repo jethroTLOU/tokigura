@@ -1,63 +1,85 @@
+import path from 'node:path';
+
 import tailwindcss from '@tailwindcss/vite';
-import { tanstackRouter } from '@tanstack/router-vite-plugin';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { defineConfig } from 'vite';
-import svgr from 'vite-plugin-svgr';
 
 export default defineConfig({
+  base: '/',
+  define: {
+    __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+  },
   plugins: [
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
-    react(),
-    tailwindcss(),
-    svgr(),
-    visualizer({
-      open: false,
-      filename: 'bundle-stats.html',
-      gzipSize: true,
-      brotliSize: true,
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      routesDirectory: './src/app/routes',
+      generatedRouteTree: './src/app/routeTree.gen.ts',
     }),
+    react({ compiler: true }),
+    tailwindcss(),
+    ...(process.env.ANALYZE === 'true'
+      ? [
+          visualizer({
+            open: false,
+            filename: 'bundle-stats.html',
+            gzipSize: true,
+            brotliSize: true,
+          }),
+        ]
+      : []),
   ],
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:6969',
+        changeOrigin: true,
+      },
+    },
+  },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (/react\/|react-dom\/|scheduler\/|use-sync-external-store/.test(id)) {
-              return 'vendor-react';
-            }
-            if (id.includes('/@tanstack/')) return 'vendor-tanstack';
-
-            if (
-              id.includes('/@radix-ui/') ||
-              id.includes('/lucide') ||
-              id.includes('/sonner') ||
-              id.includes('/@floating-ui') ||
-              id.includes('/tailwind-merge')
-            ) {
-              return 'vendor-ui';
-            }
-
-            if (id.includes('/zod/') || id.includes('/i18next') || id.includes('/axios')) {
-              return 'vendor-core-utils';
-            }
-
-            if (
-              /prism|micromark|mdast|unified|vfile|unist|hast|remark|rehype|property-information/.test(
-                id,
-              )
-            ) {
-              return 'vendor-markdown';
-            }
-
-            return 'vendor';
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: 'vendor-tanstack',
+              test: /node_modules[\\/]@tanstack[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-charts',
+              test: /node_modules[\\/](recharts|d3-.*)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-ui',
+              test: /node_modules[\\/](@radix-ui|radix-ui|lucide-react|sonner|@floating-ui|tailwind-merge|clsx|class-variance-authority)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-core-utils',
+              test: /node_modules[\\/](zod|i18next|react-i18next|ky)[\\/]/,
+              priority: 15,
+            },
+            {
+              name: 'vendor',
+              test: /node_modules[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

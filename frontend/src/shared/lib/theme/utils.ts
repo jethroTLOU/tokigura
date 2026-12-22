@@ -1,7 +1,7 @@
 import type { ResolvedTheme, Theme } from './types';
 
 export const COLOR_SCHEME_QUERY = '(prefers-color-scheme: dark)';
-export const THEME_VALUES: Theme[] = ['dark', 'light', 'system'];
+const THEME_VALUES: Theme[] = ['dark', 'light', 'system'];
 
 export function isTheme(value: string | null): value is Theme {
   if (value === null) return false;
@@ -30,14 +30,4 @@ export function disableTransitionsTemporarily() {
       });
     });
   };
-}
-
-export function isEditableTarget(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-
-  const editableParent = target.closest("input, textarea, select, [contenteditable='true']");
-  if (editableParent) return true;
-
-  return false;
 }

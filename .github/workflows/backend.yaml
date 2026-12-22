@@ -22,6 +22,21 @@ jobs:
   go-check:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tokigura_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
     defaults:
       run:
         working-directory: ./backend
@@ -33,7 +48,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
       - name: Install dependencies
@@ -42,11 +57,13 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.11.4
+          version: v2.14.0
           working-directory: backend
           args: --timeout=5m
 
       - name: Run Tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/tokigura_test?sslmode=disable
         run: go test -v -race ./...
 
       - name: Build Check

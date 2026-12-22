@@ -1,0 +1,20 @@
+{
+  "error": {
+    "description": "Something went wrong while loading this page.",
+    "retry": "Try again",
+    "title": "Unexpected error"
+  },
+  "loading": "Loading...",
+  "logout": {
+    "success": "Signed out"
+  },
+  "logoutAll": {
+    "error": "Failed to sign out from all sessions",
+    "success": "Signed out from all sessions"
+  },
+  "notFound": {
+    "backHome": "Back to home",
+    "description": "The page you are looking for does not exist.",
+    "title": "Page not found"
+  }
+}
